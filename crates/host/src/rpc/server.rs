@@ -128,6 +128,17 @@ const TAKES: &[(&str, &[&str])] = &[
     ("filter.order", &["name", "direction"]),
     ("filter.colour", &["name", "colour"]),
     ("filter.rm", &["name"]),
+    ("calendar.list", &[]),
+    ("calendar.events", &["name"]),
+    ("calendar.add", &["address"]),
+    ("calendar.update", &["name"]),
+    ("calendar.rename", &["name", "to"]),
+    ("calendar.colour", &["name", "colour"]),
+    ("calendar.sets", &["name", "sets"]),
+    ("calendar.hide", &["name"]),
+    ("calendar.show", &["name"]),
+    ("calendar.show_only", &["set"]),
+    ("calendar.rm", &["name"]),
     ("template.list", &[]),
     ("template.save", &["task", "project", "block", "date", "name", "replace"]),
     ("template.new", &["name", "date", "project"]),
@@ -742,6 +753,18 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "filter.order" => Response::new(l.reorder_filter(&name()?, way(params)?)?),
         "filter.colour" => Response::new(l.recolour_filter(&name()?, colour(params)?)?),
         "filter.rm" => Response::new(l.delete_filter(&name()?)?),
+        "calendar.list" => Response::new(l.list_calendars()?),
+        "calendar.events" => Response::new(l.list_calendar(&name()?)?),
+        "calendar.add" => Response::new(l.act_online_now(lumenna_records::calendars::add(), crate::Answer::Text { text: text_of(params, "address")? })?),
+        "calendar.update" => Response::new(l.update_calendar_now(&name()?)?),
+        "calendar.rename" => Response::new(l.rename_calendar(&name()?, &text_of(params, "to")?)?),
+        "calendar.colour" => Response::new(l.recolour_calendar(&name()?, colour(params)?)?),
+        "calendar.sets" => Response::new(l.put_calendar_in_sets(&name()?, &maybe_text(params, "sets")?.unwrap_or_default())?),
+        "calendar.hide" => Response::new(l.hide_calendar(&name()?, true)?),
+        "calendar.show" => Response::new(l.hide_calendar(&name()?, false)?),
+        // With no set, every one.
+        "calendar.show_only" => Response::new(l.show_calendars(maybe_text(params, "set")?.as_deref())?),
+        "calendar.rm" => Response::new(l.remove_calendar(&name()?)?),
         "template.list" => Response::new(l.list_templates()?),
         "template.save" => {
             let given = [(Subject::Task, "task"), (Subject::Project, "project"), (Subject::Series, "block")];
@@ -896,7 +919,7 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "assist.list" => Response::new(api::Operations::all()),
         "complete" => {
             let kind = serde_json::from_value(params.get("kind").cloned().unwrap_or(Value::Null))
-                .map_err(|_| invalid("'kind' is required: line, filter, project, label or saved_filter"))?;
+                .map_err(|_| invalid("'kind' is required: line, filter, project, label, saved_filter or calendar"))?;
             Response::new(l.complete_typed(kind, &maybe_text(params, "text")?.unwrap_or_default())?)
         }
         "undo" => Response::new(l.undo()?),

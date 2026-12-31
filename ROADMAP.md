@@ -51,12 +51,12 @@ Done, but for what needs files or accounts of other companies' apps:
 
 ## 3. Calendars and views
 
-- **Calendar import**, read-only first (so the planner knows about real meetings); `lum calendar
-  add|list|rm`. In this order:
+- **Calendar import**, read-only first (so the planner knows about real meetings). A published
+  calendar is followed by its address already, on every platform (`lum calendar add`), its tasks and
+  Canvas's assignments made tasks; the browser reads only one whose server allows it. Next, in this order:
   - A whole `.ics` file imports already (`crates/import`'s `ics`), but its fixtures are written by
     hand: check one Google Calendar exported, an invitation of Outlook's and of Apple's, and one
     called off.
-  - Subscribed calendars, by their address (holidays, a team's published calendar).
   - The calendars a device already has: EventKit on Apple's devices, Android's calendar provider.
   - **Apple Reminders imported** (decided 2026-12-29), on the iPhone, iPad and Mac, since EventKit
     hands over reminders too, with a permission of their own: lists to projects, notes, priority,
@@ -82,28 +82,11 @@ Done, but for what needs files or accounts of other companies' apps:
     Google Calendar's API is open to any project, but its scopes are sensitive: an app used by the
     public needs Google's OAuth verification (no paid audit), and an unverified one is limited to
     100 people and warns them.
-- **Canvas's calendar feed**, a student's private ICS address (Calendar, then Calendar Feed),
-  subscribed to as any calendar is, but its assignments made tasks. Not Canvas's API: it needs
-  a personal token (as good as the password, and some schools forbid putting one in an app)
-  or a developer key from each school. What Canvas writes (`app/models/calendar_event.rb`):
-  - Each entry's UID names its kind: `event-assignment-<id>`, `event-assignment-override-<id>`
-    (a date of its own for some students) and `event-sub-assignment-<id>` are assignments, made
-    tasks with a due date and time; `event-calendar-event-<id>` is an event, made an event block
-    (anchored, taking no tasks), all-day where Canvas writes a date alone. Any other feed's
-    entries go by the standard: a `VTODO` is a task, a `VEVENT` an event block.
-  - Each title ends in its course's code (`Lab report 3 [BIOS 101]`): cut from the title, it
-    names a project made the first time it is seen, which the person may rename.
-  - Times come in UTC.
-
-  Taken in through `core::external`: Canvas says an assignment's title and due date and an event's
-  whole, and is only read. Done is the person's: the feed says nothing of submissions. The feed
-  keeps only 30 days back, so what is asked for whole (`Fetched::whole`) begins today.
-  The address is a secret, kept as a credential and shown only in its own setting. Moodle has
-  a calendar export of the same kind; Blackboard and D2L Brightspace are unchecked.
+- **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
+  export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
 - **Birthdays and anniversaries** from the platform's own contacts, as a read-only calendar of
   all-day events, where the platform keeps contacts (Apple's, Android's, GNOME's through
   Evolution's address book).
-- **Sets of calendars**, shown or hidden together, as filters over blocks and imported events.
 - **Week, month, quarter and year views**, with week numbers where the person turns them on
   (counted from the `week_start` setting): listings of days, each row the core's summary of a day
   ("Tuesday 15 December, 3 blocks, 2 tasks due"), Enter opening that day's view, moved

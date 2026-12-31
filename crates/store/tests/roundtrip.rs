@@ -49,6 +49,7 @@ fn full_task(project: ProjectId) -> Task {
     task.external = Some(ExternalRef {
         provider: ExternalProvider::CalDav,
         source: "work".to_owned(),
+        also: ["another".to_owned()].into(),
         external_id: "abc-123".to_owned(),
         read_only: false,
         said: [("title".to_owned(), "0123456789abcdef".to_owned())].into(),

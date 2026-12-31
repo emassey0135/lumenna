@@ -80,6 +80,11 @@ impl Given {
         }
     }
 
+    /// A yes or no that has to be given.
+    fn yes_or_no(&mut self, name: &str) -> Result<bool> {
+        if self.arguments.iter().any(|given| given.name == name) { self.flag(name) } else { Err(LumennaError::new(format!("{} needs {name}", self.id))) }
+    }
+
     fn texts(&mut self, name: &str) -> Result<Option<Vec<String>>> {
         match self.take(name) {
             None => Ok(None),
@@ -142,6 +147,14 @@ impl Lumenna {
             "list_sections" => Assisted::Rows(self.list_sections(&given.required("project")?)?),
             "list_labels" => Assisted::Rows(self.list_labels()?),
             "list_filters" => Assisted::Filters(self.list_filters()?),
+            "list_calendars" => Assisted::Calendars(self.list_calendars()?),
+            "list_calendar_events" => Assisted::Rows(self.list_calendar(&given.required("calendar")?)?),
+            "show_calendar" => {
+                let calendar = given.required("calendar")?;
+                let shown = given.yes_or_no("shown")?;
+                Assisted::Change(self.hide_calendar(&calendar, !shown)?)
+            }
+            "show_calendars" => Assisted::Change(self.show_calendars(given.said("set")?.as_deref().map(str::trim))?),
             "list_templates" => Assisted::Templates(self.list_templates()?),
             "list_reminders" => Assisted::Reminders(match given.reminded()? {
                 Some(target) => self.reminders_of(target)?,
@@ -352,7 +365,7 @@ impl Lumenna {
     }
 
     /// What the parameter `name` of the operation `id` can be given, as the button beside its
-    /// line offers it: the open tasks, the projects, the labels, the templates, the priorities, today's blocks
+    /// line offers it: the open tasks, the projects, the labels, the templates, the calendars, the priorities, today's blocks
     /// and sittings, every block and every reminder set, what to work on now. Empty for a parameter that offers nothing.
     ///
     /// # Errors
@@ -373,6 +386,7 @@ impl Lumenna {
             ParameterKind::Project => self.list_projects()?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
             ParameterKind::Labels => self.list_labels()?.rows.iter().map(|r| choice(&r.title, &r.title, None)).collect(),
             ParameterKind::Template => self.list_templates()?.templates.iter().map(|t| choice(&t.name, &t.name, None)).collect(),
+            ParameterKind::Calendar => self.list_calendars()?.calendars.iter().map(|c| choice(&c.name, &c.name, Some(c.detail.clone()))).collect(),
             ParameterKind::Priority => automation::priority_choices(),
             ParameterKind::Flag => automation::flag_choices(),
             ParameterKind::Block => self.plan(None)?.blocks.iter().map(|b| choice(&b.id, &b.title, Some(b.when.clone()))).collect(),

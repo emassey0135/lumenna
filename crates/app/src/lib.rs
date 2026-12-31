@@ -658,6 +658,7 @@ impl Lumenna {
             "projects" => return self.home_group(SidebarGroup::Projects, model),
             "labels" => return self.home_group(SidebarGroup::Labels, model),
             "filters" => return self.home_group(SidebarGroup::Filters, model),
+            "calendars" => return self.home_group(SidebarGroup::Calendars, model),
             "new-project-inside" => {
                 return model.new_inside_shown().map_or_else(
                     || refused(lumenna_records::not_offered(ActionKind::NewInside, lumenna_records::Subject::Project, false)),
@@ -696,6 +697,7 @@ impl Lumenna {
                 "new-project" => new_in(SidebarGroup::Projects).map_or_else(Command::done, |action| self.perform(action, model)),
                 "new-label" => new_in(SidebarGroup::Labels).map_or_else(Command::done, |action| self.perform(action, model)),
                 "new-filter" => new_in(SidebarGroup::Filters).map_or_else(Command::done, |action| self.perform(action, model)),
+                "new-calendar" => new_in(SidebarGroup::Calendars).map_or_else(Command::done, |action| self.perform(action, model)),
                 "new-from-template" => {
                     let place = (!model.home).then(|| model.place());
                     self.perform(lumenna_records::templates::new_from(place.as_ref()), model)

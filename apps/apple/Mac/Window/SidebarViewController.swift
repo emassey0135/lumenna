@@ -202,6 +202,7 @@ final class SidebarViewController: NSViewController {
     @objc func newProject() { model.runNew(under: .projects) }
     @objc func newLabel() { model.runNew(under: .labels) }
     @objc func newSavedFilter() { model.runNew(under: .filters) }
+    @objc func newCalendar() { model.runNew(under: .calendars) }
 }
 
 /// A menu item that runs a closure, for menus built from a list of actions.

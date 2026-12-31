@@ -63,11 +63,10 @@ for any new record keyed that way.
 
 **Things that must exist once per store come from deterministic changes.** The genesis
 creates the root collections; `Doc::ensure_schema` creates the Inbox under the fixed
-`ProjectId::INBOX` and the `series_years` map, then, in a third change on top of that
-one (`core_sections_change`), the `sections` map, since sections came after the genesis's
-collections were fixed, and in a fourth (`core_templates_change`) the `templates` map. All four
-are frozen bytes: never edit what they write; add another
-change on top, chained on the last by the genesis actor as the others are (two of that actor's
+`ProjectId::INBOX` and the `series_years` map, then one map for each collection that came after
+the genesis's were fixed (`LATER`: `sections`, `templates`, `calendars`), a change each. All are
+frozen bytes, whose hashes a test holds: never edit what they write; a new collection goes at the
+end of `LATER`, which chains its change on the last by the genesis actor (two of that actor's
 changes on one parent would share a sequence number). Clients never create an Inbox;
 `edit::adopt_inbox` folds a pre-existing one into the shared one.
 
@@ -77,6 +76,11 @@ day are read from that text, never written beside it, so two devices replacing o
 kind of one with the contents of the other. Raise `TEMPLATE_VERSION` when an older build would make
 something else of a template than the one that saved it: that build still lists, renames and deletes
 it, and says a newer version made it when asked to use it.
+
+**A calendar's identifier is worked out from its address** (`external::calendar_id`), so two devices
+following one make one record, its map by a change alike (`Alike`) as any record's from elsewhere.
+Each set it is in is a key of its own, so what two devices each do with its sets stays. Its address
+is a secret and is never in a document.
 
 **A series lives in its start year's document, and recurs into later ones.**
 A sitting lives in the year of the day it names, and one in a one-off block, which names none,

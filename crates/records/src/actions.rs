@@ -188,6 +188,17 @@ pub enum ActionKind {
     ImportFrom,
     /// Hand an account to another of the person's devices, picked.
     HandOver,
+    /// Leave a calendar's events out of everything shown and planned, on every device.
+    Hide,
+    /// Show a calendar hidden; on the Calendars heading, every one.
+    Show,
+    /// Show the calendars of one set, picked, and hide the rest: the Calendars heading's.
+    ShowOnly,
+    /// Set which sets a calendar is in: a line of their names.
+    Sets,
+    /// Ask where a calendar is fetched from for what it holds now, which runs where the network's
+    /// requests do.
+    Update,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -226,6 +237,8 @@ pub enum Subject {
     Template,
     /// What this device signs in with, by its identifier here; for a new one, its service.
     Account,
+    /// A calendar followed, by identifier.
+    Calendar,
 }
 
 /// An action as a view offers it, in short: what it is called and does, and what it asks in
@@ -557,7 +570,8 @@ const fn is_primary(kind: ActionKind, subject: Subject) -> bool {
         // A project's New Section is a menu away; a heading's New, and a section's New Task, show.
         K::New => !matches!(subject, Subject::Section),
         K::Edit => matches!(subject, Subject::Reminder),
-        K::Rename => matches!(subject, Subject::Project | Subject::Label | Subject::Filter | Subject::Device | Subject::Section),
+        K::Rename => matches!(subject, Subject::Project | Subject::Label | Subject::Filter | Subject::Device | Subject::Section | Subject::Calendar),
+        K::Hide | K::Show => true,
         _ => false,
     }
 }
@@ -568,12 +582,15 @@ impl Action {
         action(kind, subject, title, target)
     }
 
-    fn asking(mut self, question: Question) -> Self {
+    /// The action with what it asks first.
+    #[must_use]
+    pub(crate) fn asking(mut self, question: Question) -> Self {
         self.question = question;
         self
     }
 
-    fn with(mut self, other: impl Into<String>) -> Self {
+    #[must_use]
+    pub(crate) fn with(mut self, other: impl Into<String>) -> Self {
         self.other = Some(other.into());
         self
     }
@@ -1111,6 +1128,7 @@ pub fn heading(group: crate::places::SidebarGroup) -> Vec<Action> {
         G::Labels => action(ActionKind::New, Subject::Label, "New Label", "")
             .asking(sentenced(text("New Label", "Name", "", "", false))),
         G::Filters => action(ActionKind::New, Subject::Filter, "New Saved Filter", "").asking(Question::Form),
+        G::Calendars => crate::calendars::add(),
     }]
 }
 
@@ -1284,10 +1302,14 @@ pub fn fill_rows(rows: &mut Rows, snapshot: &Snapshot) {
     let facts = snapshot.facts();
     let ids = rows_ids(rows);
     for (row, id) in rows.rows.iter_mut().zip(ids) {
+        let blocks;
         let colour = match &id {
             Some(RowId::Project(id)) => snapshot.projects.get(id).and_then(|p| p.color.as_deref()),
             Some(RowId::Label(id)) => snapshot.labels.get(id).and_then(|l| l.color.as_deref()),
-            Some(RowId::Occurrence(id, _)) => snapshot.series.get(id).and_then(|s| s.color.as_deref()),
+            Some(RowId::Occurrence(id, _)) => {
+                blocks = snapshot.series.get(id).and_then(|s| crate::calendars::colour_of(snapshot, s));
+                blocks.as_deref()
+            }
             _ => None,
         };
         row.swatch = crate::types::Swatch::of(colour);
@@ -1328,7 +1350,7 @@ pub fn fill_rows(rows: &mut Rows, snapshot: &Snapshot) {
 
 /// Show a Day, from a view of the days ahead: a day (`Subject::Day`, its ISO date) shown, or a
 /// block (`Subject::Block`, `<series>@<date>`) shown on its day and put in hand.
-fn show_day(subject: Subject, target: &str) -> Action {
+pub(crate) fn show_day(subject: Subject, target: &str) -> Action {
     let title = if subject == Subject::Block { "Show on Its Day" } else { "Show the Day" };
     action(ActionKind::ShowDay, subject, title, target)
 }

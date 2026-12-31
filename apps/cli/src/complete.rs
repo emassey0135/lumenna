@@ -1,4 +1,4 @@
-//! The shell's completion of names from the store: projects, labels and saved filters, for the
+//! The shell's completion of names from the store: projects, labels, saved filters and calendars, for the
 //! arguments that take one (`COMPLETE=bash lum`, or `lum completions bash`, registers it). A store
 //! that cannot be opened offers nothing rather than failing the shell.
 
@@ -48,6 +48,11 @@ pub(crate) fn filters(current: &OsStr) -> Vec<CompletionCandidate> {
     matching(current, lumenna_host::Completing::SavedFilter)
 }
 
+/// Calendars' names.
+pub(crate) fn calendars(current: &OsStr) -> Vec<CompletionCandidate> {
+    matching(current, lumenna_host::Completing::Calendar)
+}
+
 /// The assistant's operations, for `lum assist`.
 pub(crate) fn operations() -> Vec<CompletionCandidate> {
     lumenna_records::assistant::operations()
@@ -69,6 +74,8 @@ pub(crate) enum Typed {
     Label,
     /// A saved filter's name.
     SavedFilter,
+    /// A calendar's name.
+    Calendar,
 }
 
 impl From<Typed> for lumenna_host::Completing {
@@ -79,6 +86,7 @@ impl From<Typed> for lumenna_host::Completing {
             Typed::Project => Self::Project,
             Typed::Label => Self::Label,
             Typed::SavedFilter => Self::SavedFilter,
+            Typed::Calendar => Self::Calendar,
         }
     }
 }

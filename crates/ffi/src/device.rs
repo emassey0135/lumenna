@@ -603,8 +603,12 @@ impl Device {
     }
 
     /// A round with every paired device now: on the sync service the app started, if it runs.
+    /// The calendars due to be read are read after, for a platform that wakes the app only for this.
     pub fn sync_now(&self) -> Result<SyncReport, LumennaError> {
-        self.lumenna.sync_now(Reach::Internet)
+        let report = self.lumenna.sync_now(Reach::Internet);
+        // Why one could not be is said where the calendars are listed.
+        let _ = self.lumenna.update_calendars_now();
+        report
     }
 
     /// How syncing is going, and the devices.

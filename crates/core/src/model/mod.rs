@@ -22,6 +22,7 @@ use core::str::FromStr;
 use jiff::Timestamp;
 
 mod block;
+mod calendar;
 mod device;
 mod project;
 mod reminder;
@@ -32,6 +33,7 @@ pub use block::{
     BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef, BlockSeries,
     DayChange, ExceptionAction, Elapsed, AssignmentStatus,
 };
+pub use calendar::Calendar;
 pub use device::Device;
 
 /// The version of the stored format this build writes, raised whenever it changes in a way
@@ -154,6 +156,9 @@ pub struct ExternalRef {
     /// Which of that system's calendars, feeds or accounts ([`crate::external::Source::id`]).
     /// Empty in one from before this was kept.
     pub source: String,
+    /// What else has it too, each as `source` is: a meeting in one's own calendar and in a
+    /// colleague's is one block, there for as long as either has it and is shown.
+    pub also: std::collections::BTreeSet<String>,
     /// That system's identifier for it.
     pub external_id: String,
     /// Whether local edits are permitted. Import is read-only first; two-way sync is a

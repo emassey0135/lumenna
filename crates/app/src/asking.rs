@@ -137,6 +137,7 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
     let project = |id| Place::Project { id, name: String::new() };
     let label = |id| Place::Label { id, name: String::new() };
     let filter = |id| Place::Filter { id, name: String::new(), query: String::new() };
+    let calendar = |id| Place::Calendar { id, name: String::new() };
     match &open.purpose {
         Purpose::NewFilter(Some(_)) => named(filter, change.affected.filters.first()?),
         Purpose::Action(action) | Purpose::TemplateDay(action, _) => match (action.subject, action.kind) {
@@ -144,6 +145,8 @@ fn after_place(open: &Open, change: &Change, store: &Arrival) -> Option<Place> {
                 named(project, change.affected.projects.first()?)
             }
             (Subject::Label, ActionKind::New) => named(label, change.affected.labels.first()?),
+            (Subject::Calendar, ActionKind::New) => named(calendar, change.affected.calendars.first()?),
+            (Subject::Calendar, ActionKind::Rename) => named(calendar, &action.target),
             (Subject::Project, ActionKind::Rename) => named(project, &action.target),
             (Subject::Label, ActionKind::Rename) => named(label, &action.target),
             (Subject::Filter, ActionKind::Rename | ActionKind::ChangeQuery) => named(filter, &action.target),

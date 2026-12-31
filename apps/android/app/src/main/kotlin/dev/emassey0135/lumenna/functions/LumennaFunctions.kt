@@ -103,6 +103,19 @@ abstract class LumennaFunctions : AppFunctionService() {
         Assistant.savedFilters(assist("list_filters"))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Every calendar the person follows, each with whether it is shown, the sets it is in and when it was last read.")
+    suspend fun listCalendars(): FollowedCalendars =
+        Assistant.followedCalendars(assist("list_calendars"))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("What is coming in a calendar the person follows, soonest first: each event at the next day it happens, and the tasks it gave that are not done.")
+    suspend fun listCalendarEvents(
+        @AppFunctionInstruction("The calendar's name, as list_calendars has it.")
+        calendar: String,
+    ): Listing =
+        Assistant.listing(assist("list_calendar_events", Assistant.text("calendar", calendar)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Every template, each with whether it makes a task, a project or a block.")
     suspend fun listTemplates(): SavedTemplates =
         Assistant.savedTemplates(assist("list_templates"))
@@ -316,6 +329,24 @@ abstract class LumennaFunctions : AppFunctionService() {
         template: String,
     ): ChangeMade =
         Assistant.changeMade(assist("delete_template", Assistant.text("template", template)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Shows a calendar's events, or hides them everywhere, on every device. It is followed either way.")
+    suspend fun showCalendar(
+        @AppFunctionInstruction("The calendar's name, as list_calendars has it.")
+        calendar: String,
+        @AppFunctionInstruction("True to show its events, false to leave them out of the day, the plans and the reminders.")
+        shown: Boolean,
+    ): ChangeMade =
+        Assistant.changeMade(assist("show_calendar", Assistant.text("calendar", calendar), Assistant.flag("shown", shown)))
+
+    @AppFunctionDeclaration(isDescribedByKDoc = false)
+    @AppFunctionInstruction("Shows the calendars of one set and hides the rest, or shows every calendar.")
+    suspend fun showCalendars(
+        @AppFunctionInstruction("The set's name, as list_calendars has it. Left out, every calendar is shown.")
+        set: String? = null,
+    ): ChangeMade =
+        Assistant.changeMade(assist("show_calendars", Assistant.text("set", set)))
 
     @AppFunctionDeclaration(isDescribedByKDoc = false)
     @AppFunctionInstruction("Adds a section to a project, after its others: a heading its tasks can sit under.")

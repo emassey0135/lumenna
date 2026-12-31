@@ -130,6 +130,7 @@ infix fun Place?.isPlace(other: Place?): Boolean = when (this) {
     is Place.Project -> other is Place.Project && id == other.id
     is Place.Label -> other is Place.Label && id == other.id
     is Place.Filter -> other is Place.Filter && id == other.id
+    is Place.Calendar -> other is Place.Calendar && id == other.id
     else -> this == other
 }
 

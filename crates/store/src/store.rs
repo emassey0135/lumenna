@@ -874,6 +874,7 @@ impl Store {
         let sections = Documents::filled(&imported.sections, &mut unknown);
         let filters = Documents::filled(&imported.filters, &mut unknown);
         let templates = Documents::filled(&imported.templates, &mut unknown);
+        let calendars = Documents::filled(&imported.calendars, &mut unknown);
         let mut tasks = Documents::filled(&imported.tasks, &mut unknown);
         adopt_inbox(&mut projects, &mut tasks, &current);
         let completions = Documents::filled(&imported.completions, &mut unknown);
@@ -905,6 +906,9 @@ impl Store {
         }
         for t in templates.iter().filter(|t| !out(left("templates", t.id.to_string()))) {
             changes.extend(tally(&mut report, current.templates.get(&t.id), t).map(Change::Template));
+        }
+        for c in calendars.iter().filter(|c| !out(left("calendars", c.id.to_string()))) {
+            changes.extend(tally(&mut report, current.calendars.get(&c.id), c).map(Change::Calendar));
         }
         for t in tasks.iter().filter(|t| !out(erased_task(&t.id))) {
             changes.extend(tally(&mut report, current.tasks.get(&t.id), t).map(Change::Task));

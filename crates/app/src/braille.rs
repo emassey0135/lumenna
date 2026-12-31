@@ -93,6 +93,12 @@ const ACTION_LETTERS: &[(ActionKind, &str)] = &[
     (K::Duplicate, "k"),
     // A template of it: no row with a planned length offers one.
     (K::SaveAsTemplate, "l"),
+    // A calendar's, and the Calendars heading's.
+    (K::Hide, "h"),
+    (K::Show, "h"),
+    (K::Sets, "s"),
+    (K::Update, "n"),
+    (K::ShowOnly, "i"),
 ];
 
 /// The shared table's command a kind runs where the table has one (`keys::what_runs`): a kind
@@ -161,6 +167,7 @@ const COMMAND_LETTERS: &[(&str, &str)] = &[
     ("projects", "p"),
     ("labels", "l"),
     ("filters", "f"),
+    ("calendars", "c"),
     ("reminders-due", "r"),
     ("sync-now", "n"),
     ("settings", "s"),
@@ -321,11 +328,11 @@ const NOT_ON_A_BRAILLE_DEVICE: &[&str] = &["show", "next-pane", "previous-pane",
 const DAY_MOVES: &[&str] = &["previous-day", "next-day", "go-to-now", "go-to-day"];
 
 /// The groups of places a device without a sidebar reaches from the menu bar, after the places.
-const BRAILLE_VIEW_EXTRAS: &[&str] = &["projects", "labels", "filters", "reminders-due"];
+const BRAILLE_VIEW_EXTRAS: &[&str] = &["projects", "labels", "filters", "calendars", "reminders-due"];
 
 /// What Home's places run, by their letters' ids: they are hot keys on Home.
 const HOME_PLACES: &[&str] =
-    &["go-today", "go-upcoming", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash", "projects", "labels", "filters"];
+    &["go-today", "go-upcoming", "go-tasks", "go-blocks", "go-review", "go-history", "go-report", "go-trash", "projects", "labels", "filters", "calendars"];
 
 /// The id of the braille menu bar's first menu: the screen's own actions (`screen_actions`).
 pub const SCREEN_MENU: &str = "screen";
@@ -565,6 +572,7 @@ fn command_title(id: &str, sentence: bool) -> String {
         "projects" => "Projects",
         "labels" => "Labels",
         "filters" => "Saved Filters",
+        "calendars" => "Calendars",
         other => return crate::screen_actions::action_title(other, sentence),
     };
     if sentence { lumenna_records::fields::sentence_case(title.to_owned()) } else { title.to_owned() }
@@ -896,6 +904,7 @@ mod tests {
             SidebarKind::Group(lumenna_records::places::SidebarGroup::Projects),
             SidebarKind::Group(lumenna_records::places::SidebarGroup::Labels),
             SidebarKind::Group(lumenna_records::places::SidebarGroup::Filters),
+            SidebarKind::Group(lumenna_records::places::SidebarGroup::Calendars),
         ];
         for kind in &places {
             let letter = place_letter(kind).unwrap_or_else(|| panic!("{kind:?} has no letter on Home"));

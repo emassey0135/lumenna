@@ -7,7 +7,7 @@
 use jiff::ZonedDateTime;
 use lumenna_core::filter::Named;
 use lumenna_core::id::ProjectId;
-use lumenna_core::model::{Label, Project, SavedFilter};
+use lumenna_core::model::{Calendar, Label, Project, SavedFilter};
 use lumenna_core::snapshot::Snapshot;
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +16,7 @@ use crate::types::RowView;
 
 use crate::{label_reference, project_reference};
 
-/// Somewhere to go. A project, a label and a saved filter are named by their record's identifier,
+/// Somewhere to go. A project, a label, a saved filter and a calendar are named by their record's identifier,
 /// so two of one name (two devices can each make a project called Work before they sync) are two
 /// places; the name beside it is what the place is called, as the store last had it.
 #[boltffi::data]
@@ -49,7 +49,14 @@ pub enum Place {
         /// The query it runs.
         query: String,
     },
-    /// Every block series.
+    /// What is coming in a calendar followed.
+    Calendar {
+        /// The calendar's identifier.
+        id: String,
+        /// Its name.
+        name: String,
+    },
+    /// Every block series of the person's own.
     Blocks,
     /// Trashed tasks.
     Trash,
@@ -85,6 +92,12 @@ impl Place {
         Self::Filter { id: filter.id.to_string(), name: filter.name.clone(), query: filter.query.clone() }
     }
 
+    /// What is coming in `calendar`.
+    #[must_use]
+    pub fn calendar(calendar: &Calendar) -> Self {
+        Self::Calendar { id: calendar.id.to_string(), name: calendar.name.clone() }
+    }
+
     /// The place as text, to keep and to hand back ([`Place::of_id`], `Event::Launch`): "today",
     /// "project:<identifier>". It holds no name, so a rename leaves it as it was.
     #[must_use]
@@ -95,6 +108,7 @@ impl Place {
             Self::Project { id, .. } => format!("project:{id}"),
             Self::Label { id, .. } => format!("label:{id}"),
             Self::Filter { id, .. } => format!("filter:{id}"),
+            Self::Calendar { id, .. } => format!("calendar:{id}"),
             Self::Blocks => "blocks".to_owned(),
             Self::Trash => "trash".to_owned(),
             Self::History => "history".to_owned(),
@@ -127,6 +141,7 @@ impl Place {
                     "project" => Self::Project { id, name },
                     "label" => Self::Label { id, name },
                     "filter" => Self::Filter { id, name, query: String::new() },
+                    "calendar" => Self::Calendar { id, name },
                     _ => return None,
                 }
             }
@@ -155,6 +170,11 @@ impl Place {
                 one("saved filter", id, id.parse().ok().map(|id| snapshot.saved_filters.get(&id).filter(|f| f.deleted_at.is_none())), live, |f| &f.name)
                     .map(Self::filter)
             }
+            Self::Calendar { id, .. } => {
+                let live = lumenna_core::calendars::followed(snapshot);
+                let by_id = id.parse().ok().map(|id| lumenna_core::calendars::live(snapshot, id).ok());
+                one("calendar", id, by_id, live.into_iter(), |c| &c.name).map(Self::calendar)
+            }
             other => Ok(other.clone()),
         }
     }
@@ -164,7 +184,7 @@ impl Place {
         match self {
             Self::Today => "Today".to_owned(),
             Self::Tasks => "Tasks".to_owned(),
-            Self::Project { name, .. } | Self::Label { name, .. } | Self::Filter { name, .. } => name.clone(),
+            Self::Project { name, .. } | Self::Label { name, .. } | Self::Filter { name, .. } | Self::Calendar { name, .. } => name.clone(),
             Self::Blocks => "Blocks".to_owned(),
             Self::Trash => "Trash".to_owned(),
             Self::History => "History".to_owned(),
@@ -182,7 +202,7 @@ impl Place {
             Self::Label { name, .. } => label_reference(name.clone()),
             Self::Filter { query, .. } => query.clone(),
             Self::Trash => "deleted".to_owned(),
-            Self::Today | Self::Tasks | Self::Blocks | Self::History | Self::Review | Self::Report | Self::Upcoming => String::new(),
+            Self::Today | Self::Tasks | Self::Calendar { .. } | Self::Blocks | Self::History | Self::Review | Self::Report | Self::Upcoming => String::new(),
         }
     }
 
@@ -228,7 +248,7 @@ fn one<'a, R: 'a>(kind: &str, id: &str, by_id: Option<Option<&'a R>>, live: impl
 pub enum SidebarKind {
     /// Somewhere to go.
     Place(Place),
-    /// "Projects", "Labels", "Saved Filters": a heading over places, with its own actions.
+    /// "Projects", "Labels", "Saved Filters", "Calendars": a heading over places, with its own actions.
     Group(SidebarGroup),
 }
 
@@ -242,6 +262,8 @@ pub enum SidebarGroup {
     Labels,
     /// The saved filters.
     Filters,
+    /// The calendars followed.
+    Calendars,
 }
 
 impl SidebarGroup {
@@ -252,6 +274,7 @@ impl SidebarGroup {
             Self::Projects => "project",
             Self::Labels => "label",
             Self::Filters => "filter",
+            Self::Calendars => "calendar",
         };
         crate::words::count_line(count, noun)
     }
@@ -263,6 +286,7 @@ impl SidebarGroup {
             Self::Projects => "No projects.".to_owned(),
             Self::Labels => "No labels.".to_owned(),
             Self::Filters => "No saved filters. A filter's query is kept here under a name.".to_owned(),
+            Self::Calendars => "No calendars. One you add shows its events in your days.".to_owned(),
         }
     }
 }
@@ -377,7 +401,7 @@ pub fn place_title(place: &Place) -> String {
 }
 
 /// Every place, as the sidebar lists them: Today, Upcoming, Tasks, the project tree, labels, saved
-/// filters, blocks, history, the time report, the trash.
+/// filters, calendars, blocks, history, the time report, the trash.
 ///
 /// A listing that fails leaves its group empty rather than the whole sidebar: the places
 /// that do not depend on it still work.
@@ -420,6 +444,16 @@ pub fn sidebar(snapshot: &Snapshot, now: &ZonedDateTime) -> Vec<SidebarEntry> {
         let mut entry = place(Place::Filter { id: filter.id, name: filter.name, query: filter.query }, &detail, 1);
         entry.swatch = filter.swatch;
         entry.actions = filter.actions;
+        entries.push(entry);
+    }
+
+    let mut heading = group(SidebarGroup::Calendars, "Calendars");
+    heading.actions = crate::calendars::heading(snapshot);
+    entries.push(heading);
+    for calendar in crate::calendars::calendars(snapshot).calendars {
+        let mut entry = place(Place::Calendar { id: calendar.id, name: calendar.name }, &calendar.detail, 1);
+        entry.swatch = calendar.swatch;
+        entry.actions = calendar.actions;
         entries.push(entry);
     }
 

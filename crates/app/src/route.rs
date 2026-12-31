@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub enum Route {
     /// A place: `Event::Open` shows it, saying nothing.
     Place(Place),
-    /// A heading's own screen: every project, label or saved filter.
+    /// A heading's own screen: every project, label, saved filter or calendar.
     Group(SidebarGroup),
     /// A task's details, by its identifier: `DetailsEvent::Show`.
     Task(String),
@@ -26,8 +26,12 @@ pub enum Route {
     Shell(String),
 }
 
-const GROUPS: [(&str, SidebarGroup); 3] =
-    [("group:projects", SidebarGroup::Projects), ("group:labels", SidebarGroup::Labels), ("group:filters", SidebarGroup::Filters)];
+const GROUPS: [(&str, SidebarGroup); 4] = [
+    ("group:projects", SidebarGroup::Projects),
+    ("group:labels", SidebarGroup::Labels),
+    ("group:filters", SidebarGroup::Filters),
+    ("group:calendars", SidebarGroup::Calendars),
+];
 
 impl Route {
     /// The route as text, which [`Route::of_id`] reads again. A place's and a task's are what
@@ -88,7 +92,7 @@ mod tests {
     #[test]
     fn every_route_reads_back_from_its_text() {
         let places = crate::screen_actions::every_kind_of_place().into_iter().map(|mut place| {
-            if let Place::Project { id, .. } | Place::Label { id, .. } | Place::Filter { id, .. } = &mut place {
+            if let Place::Project { id, .. } | Place::Label { id, .. } | Place::Filter { id, .. } | Place::Calendar { id, .. } = &mut place {
                 *id = lumenna_core::id::ProjectId::new().to_string();
             }
             Route::Place(place)

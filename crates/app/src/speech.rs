@@ -435,6 +435,7 @@ mod tests {
     #[test]
     fn a_work_block_says_its_times_kind_and_how_much_is_assigned() {
         let block = PlanBlock {
+            calendar: None,
             row: 1,
             id: "s@2026-10-04".to_owned(),
             series: "s".to_owned(),
@@ -522,6 +523,7 @@ mod tests {
     #[test]
     fn a_break_says_nothing_about_assignments() {
         let block = PlanBlock {
+            calendar: None,
             row: 1,
             id: "s@d".to_owned(),
             series: "s".to_owned(),

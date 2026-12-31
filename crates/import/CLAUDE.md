@@ -23,6 +23,9 @@ and gives a `Found`; `place` says what records that makes in a store. The host w
   what Windows calls it (`windows_zones.rs`, from the CLDR) or by the rules the file explains it with; a
   moment in Greenwich's time is put on the person's clock, but one that repeats keeps it. Whatever a
   file holds, reading it never panics.
+- **A calendar followed gives a `Feed`** (`feed.rs`), read whole each time it is asked: what is past is left
+  out, a `VTODO` and Canvas's assignments are tasks, known by the UID as an event is, and a page that is
+  no calendar is refused, never read as one with nothing in it, which would take every event away.
 - **todo.txt is written in `crates/store` (`export/todotxt.rs`) and read here**: a line ending in
   Lumenna's own `id:` has everything after its title said in order, its names' spaces as `_`; change
   one with the other (`crates/host/tests/files.rs` goes round). A line of another tool's is read as

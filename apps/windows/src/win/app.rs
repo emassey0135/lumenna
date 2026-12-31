@@ -1270,6 +1270,7 @@ impl App {
             "new-project" => self.sidebar.add(self, SidebarGroup::Projects),
             "new-label" => self.sidebar.add(self, SidebarGroup::Labels),
             "new-filter" => self.sidebar.add(self, SidebarGroup::Filters),
+            "new-calendar" => self.sidebar.add(self, SidebarGroup::Calendars),
             "filter" => {
                 // The trash and History list what they hold, with no filter to change.
                 if self.task_list().is_none_or(|list| !list.has_filter()) {

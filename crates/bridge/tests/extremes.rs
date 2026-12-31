@@ -87,6 +87,7 @@ fn outside() -> impl Strategy<Value = Option<ExternalRef>> {
     let external = (any::<bool>(), any::<bool>(), proptest::sample::subsequence(said, 0..5), moment()).prop_map(|(read_only, gone, said, last_synced)| ExternalRef {
         provider: ExternalProvider::IcsUrl,
         source: "feed".to_owned(),
+        also: std::collections::BTreeSet::new(),
         external_id: String::new(),
         read_only,
         said: said.into_iter().map(|field| (field.to_owned(), "0".to_owned())).collect(),

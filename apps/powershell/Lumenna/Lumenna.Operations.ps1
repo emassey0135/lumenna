@@ -15,6 +15,8 @@ $script:Operations = [ordered]@{
     'list_sections' = @{ Cmdlet = 'Get-LumennaSection'; Switch = $null; Title = 'List a Project''s Sections'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Project'; Names = @{ 'Project' = 'project' } }
     'list_labels' = @{ Cmdlet = 'Get-LumennaLabel'; Switch = $null; Title = 'List Labels'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'list_filters' = @{ Cmdlet = 'Get-LumennaFilter'; Switch = $null; Title = 'List Saved Filters'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_calendars' = @{ Cmdlet = 'Get-LumennaCalendar'; Switch = $null; Title = 'List Calendars'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
+    'list_calendar_events' = @{ Cmdlet = 'Get-LumennaCalendarEvent'; Switch = $null; Title = 'List a Calendar''s Events'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Calendar'; Names = @{ 'Calendar' = 'calendar' } }
     'list_templates' = @{ Cmdlet = 'Get-LumennaTemplate'; Switch = $null; Title = 'List Templates'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
     'list_reminders' = @{ Cmdlet = 'Get-LumennaReminder'; Switch = $null; Title = 'List Reminders'; Writes = $false; Confirms = $false; Impact = 'None'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Block' = 'block' } }
     'what_should_i_work_on' = @{ Cmdlet = 'Get-LumennaChoice'; Switch = $null; Title = 'What Should I Work On?'; Writes = $false; Confirms = $false; Impact = 'None'; Target = $null; Names = @{} }
@@ -36,6 +38,8 @@ $script:Operations = [ordered]@{
     'save_template' = @{ Cmdlet = 'Save-LumennaTemplate'; Switch = $null; Title = 'Save as a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'Task' = 'task'; 'Project' = 'project'; 'Block' = 'block'; 'Date' = 'date'; 'Name' = 'name'; 'Replace' = 'replace' } }
     'rename_template' = @{ Cmdlet = 'Rename-LumennaTemplate'; Switch = $null; Title = 'Rename a Template'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Template'; Names = @{ 'Template' = 'template'; 'Name' = 'name' } }
     'delete_template' = @{ Cmdlet = 'Remove-LumennaTemplate'; Switch = $null; Title = 'Delete a Template'; Writes = $true; Confirms = $false; Impact = 'Medium'; Target = 'Template'; Names = @{ 'Template' = 'template' } }
+    'show_calendar' = @{ Cmdlet = 'Set-LumennaCalendar'; Switch = $null; Title = 'Show or Hide a Calendar'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Calendar'; Names = @{ 'Calendar' = 'calendar'; 'Shown' = 'shown' } }
+    'show_calendars' = @{ Cmdlet = 'Show-LumennaCalendarSet'; Switch = $null; Title = 'Show a Set of Calendars'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = $null; Names = @{ 'Set' = 'set' } }
     'add_section' = @{ Cmdlet = 'Add-LumennaSection'; Switch = $null; Title = 'Add a Section'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name' } }
     'edit_project' = @{ Cmdlet = 'Set-LumennaProject'; Switch = $null; Title = 'Edit a Project'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Project'; Names = @{ 'Project' = 'project'; 'Name' = 'name'; 'Colour' = 'colour'; 'Emoji' = 'emoji'; 'Fields' = 'fields' } }
     'add_reminder' = @{ Cmdlet = 'Add-LumennaReminder'; Switch = $null; Title = 'Add a Reminder'; Writes = $true; Confirms = $false; Impact = 'Low'; Target = 'Task'; Names = @{ 'When' = 'when'; 'Task' = 'task'; 'Block' = 'block' } }
@@ -67,6 +71,7 @@ $script:Operations = [ordered]@{
 $script:Completed = [ordered]@{
     'Get-LumennaTask/Filter' = 'filter'
     'Get-LumennaSection/Project' = 'project'
+    'Get-LumennaCalendarEvent/Calendar' = 'calendar'
     'Add-LumennaTask/Text' = 'line'
     'Set-LumennaTask/Project' = 'project'
     'Set-LumennaTask/Labels' = 'label'
@@ -74,6 +79,7 @@ $script:Completed = [ordered]@{
     'Copy-LumennaItem/Project' = 'project'
     'New-LumennaItemFromTemplate/Project' = 'project'
     'Save-LumennaTemplate/Project' = 'project'
+    'Set-LumennaCalendar/Calendar' = 'calendar'
     'Add-LumennaSection/Project' = 'project'
     'Set-LumennaProject/Project' = 'project'
     'Complete-LumennaProjectReview/Project' = 'project'
@@ -403,6 +409,71 @@ function Get-LumennaFilter {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'list_filters' $PSBoundParameters
+    }
+}
+
+function Get-LumennaCalendar {
+    <#
+    .SYNOPSIS
+    List Calendars
+
+    .DESCRIPTION
+    Every calendar the person follows, each with whether it is shown, the sets it is in and when it was last read.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Get-LumennaCalendar is the assistant operation list_calendars (lum assist list_calendars), also found by: calendars, subscriptions, feeds.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'list_calendars' $PSBoundParameters
+    }
+}
+
+function Get-LumennaCalendarEvent {
+    <#
+    .SYNOPSIS
+    List a Calendar's Events
+
+    .DESCRIPTION
+    What is coming in a calendar the person follows, soonest first: each event at the next day it happens, and the tasks it gave that are not done.
+
+    .PARAMETER Calendar
+    The calendar's name, as list_calendars has it.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Get-LumennaCalendarEvent is the assistant operation list_calendar_events (lum assist list_calendar_events), also found by: calendar, events, meetings, assignments.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]
+        $Calendar,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'list_calendar_events' $PSBoundParameters
     }
 }
 
@@ -1307,6 +1378,85 @@ function Remove-LumennaTemplate {
 
     process {
         Invoke-LumennaAssist $PSCmdlet 'delete_template' $PSBoundParameters
+    }
+}
+
+function Set-LumennaCalendar {
+    <#
+    .SYNOPSIS
+    Show or Hide a Calendar
+
+    .DESCRIPTION
+    Shows a calendar's events, or hides them everywhere, on every device. It is followed either way.
+
+    .PARAMETER Calendar
+    The calendar's name, as list_calendars has it.
+
+    .PARAMETER Shown
+    True to show its events, false to leave them out of the day, the plans and the reminders.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Set-LumennaCalendar is the assistant operation show_calendar (lum assist show_calendar), also found by: calendar, hide, show.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]
+        $Calendar,
+
+        [Parameter(Mandatory = $true)]
+        [switch]
+        $Shown,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'show_calendar' $PSBoundParameters
+    }
+}
+
+function Show-LumennaCalendarSet {
+    <#
+    .SYNOPSIS
+    Show a Set of Calendars
+
+    .DESCRIPTION
+    Shows the calendars of one set and hides the rest, or shows every calendar.
+
+    .PARAMETER Set
+    The set's name, as list_calendars has it. Left out, every calendar is shown.
+
+    .PARAMETER Profile
+    The profile directory to use, instead of $env:LUMENNA_PROFILE or the platform's own.
+
+    .NOTES
+    Show-LumennaCalendarSet is the assistant operation show_calendars (lum assist show_calendars), also found by: calendars, set, only, focus.
+
+    .LINK
+    Get-LumennaOperation
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'Low')]
+    param(
+        [Parameter(Position = 0)]
+        [string]
+        $Set,
+
+        [Parameter()]
+        [string]
+        $Profile
+    )
+
+    process {
+        Invoke-LumennaAssist $PSCmdlet 'show_calendars' $PSBoundParameters
     }
 }
 

@@ -78,6 +78,8 @@ pub(crate) fn place_action_ids(place: &Place) -> &'static [&'static str] {
         Place::Upcoming => &["new-task", "new-from-template", "undo", "redo"],
         // Nothing is added to the trash or the history, and a filter there shows nothing useful.
         Place::Trash | Place::History | Place::Report => &["undo", "redo"],
+        // A calendar's events are made where it is kept.
+        Place::Calendar { .. } => &["undo", "redo"],
         // The review lists what is due for a second look; nothing is added to it.
         Place::Review => &["undo", "redo"],
         Place::Project { .. } => &["new-task", "filter", "new-project-inside", "new-section", "new-from-template", "undo", "redo"],
@@ -107,6 +109,7 @@ pub fn every_kind_of_place() -> Vec<Place> {
         Place::Project { id: String::new(), name: String::new() },
         Place::Label { id: String::new(), name: String::new() },
         Place::Filter { id: String::new(), name: String::new(), query: String::new() },
+        Place::Calendar { id: String::new(), name: String::new() },
     ]
 }
 
@@ -166,6 +169,7 @@ pub fn place_letter(kind: &SidebarKind) -> Option<&'static str> {
         SidebarKind::Group(SidebarGroup::Projects) => "projects",
         SidebarKind::Group(SidebarGroup::Labels) => "labels",
         SidebarKind::Group(SidebarGroup::Filters) => "filters",
+        SidebarKind::Group(SidebarGroup::Calendars) => "calendars",
         SidebarKind::Place(_) => return None,
     };
     crate::braille::command_letter(id)
@@ -270,6 +274,7 @@ mod tests {
             "new-project" => Some(SidebarGroup::Projects),
             "new-label" => Some(SidebarGroup::Labels),
             "new-filter" => Some(SidebarGroup::Filters),
+            "new-calendar" => Some(SidebarGroup::Calendars),
             _ => None,
         }
     }

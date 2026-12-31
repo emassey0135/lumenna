@@ -142,6 +142,8 @@ fn rebase_change(
             .map(|t| Change::Filter(Box::new(t))),
         Change::Template(t) => step(t, d, |r| now.templates.get(&r.id), "template", k)
             .map(|t| Change::Template(Box::new(t))),
+        Change::Calendar(t) => step(t, d, |r| now.calendars.get(&r.id), "calendar", k)
+            .map(|t| Change::Calendar(Box::new(t))),
         Change::Series(t) => step(t, d, |r| now.series.get(&r.id), "block", k)
             .map(|t| Change::Series(Box::new(t))),
         Change::Exception(t) => step(

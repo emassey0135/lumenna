@@ -1057,7 +1057,7 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
     (should (equal (mapcar (lambda (text) (and (search-forward text nil t) (line-number-at-pos)))
                            '("Upcoming" "  Garden" "Review" "Time Report" "New Task" "Undo" "Redo" "What Should I Work On?" "Time Left" "Energy Today"
                              "Sync Now" "Settings" "Keyboard Shortcuts" "About Lumenna"))
-                   (append '(3 7 11 13) (number-sequence 15 24))))
+                   (append '(3 7 12 14) (number-sequence 16 25))))
     (lumenna-test--goto "  Garden")
     (should (= (funcall outline-level) 3))
     ;; A heading folds, as the app folds it.

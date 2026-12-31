@@ -253,6 +253,30 @@ fn every_kind_of_edit_undoes_to_exactly_where_it_was_and_redoes_to_where_it_went
             let id = *s.templates.keys().next().unwrap();
             lumenna_core::template::trash(s, id).unwrap()
         }),
+        Box::new(move |s| {
+            let calendar = |name: &str| lumenna_core::model::Calendar {
+                id: lumenna_core::external::calendar_id("ics", name),
+                provider: lumenna_core::model::ExternalProvider::IcsUrl,
+                name: name.to_owned(),
+                zone: None,
+                color: None,
+                hidden: false,
+                sets: ["Office".to_owned()].into(),
+                deleted_at: None,
+            };
+            let mut both = lumenna_core::calendars::follow(s, calendar("Work"));
+            both.changes.extend(lumenna_core::calendars::follow(s, calendar("Team")).changes);
+            both
+        }),
+        Box::new(move |s| {
+            let id = lumenna_core::external::calendar_id("ics", "Work");
+            lumenna_core::calendars::put_in_sets(s, id, &[]).unwrap()
+        }),
+        Box::new(move |s| lumenna_core::calendars::show_only(s, Some("Office")).unwrap()),
+        Box::new(move |s| {
+            let id = lumenna_core::external::calendar_id("ics", "Team");
+            lumenna_core::calendars::remove(s, id, now().timestamp()).unwrap()
+        }),
         Box::new(move |s| complete_task(s, p, &now()).unwrap()),
         Box::new(move |s| move_task(s, c, MoveTo::Project(ProjectId::INBOX)).unwrap()),
         Box::new(move |s| merge_labels(s, from, into).unwrap()),

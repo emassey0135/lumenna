@@ -102,6 +102,22 @@ pub fn label<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a Label> {
     })
 }
 
+/// The calendar followed whose whole identifier `name` is, as a row's actions name it, else the one
+/// called `name`, or a sentence suggesting the nearest name.
+pub fn calendar<'a>(snapshot: &'a Snapshot, name: &str) -> Result<&'a lumenna_core::model::Calendar> {
+    let live = lumenna_core::calendars::followed(snapshot);
+    let id = name.trim().parse().ok();
+    if let Some(found) = live.iter().find(|c| Some(c.id) == id) {
+        return Ok(found);
+    }
+    let called: Vec<_> = live.iter().filter(|c| lumenna_core::suggest::same_name(&c.name, name)).collect();
+    match called[..] {
+        [one] => Ok(one),
+        [] => Err(LumennaError::new(format!("no calendar called '{name}'{}", hint(name, live.iter().map(|c| c.name.as_str()))))),
+        _ => Err(LumennaError::new(format!("more than one calendar is called '{name}': rename one, or name it by its identifier"))),
+    }
+}
+
 /// The section `input` names: its whole identifier, as a row's actions name it, or a prefix of
 /// one; else, within `project` where one is given, the section called `input`; else
 /// `<project>/<section>`, or a name only one project's sections have.

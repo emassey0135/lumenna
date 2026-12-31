@@ -395,6 +395,13 @@ fn push_task_rows(
     }
 }
 
+/// Whether `due`, held to a zone, is at the same moment by the clock here.
+fn is_on_the_clock_here(due: &crate::model::Due, now: &jiff::ZonedDateTime) -> bool {
+    let at = due.date.to_datetime(due.time.unwrap_or_default());
+    let there = due.timezone.as_ref().and_then(|zone| zone.get().ok()).and_then(|zone| zone.to_timestamp(at).ok());
+    there.is_some_and(|there| now.time_zone().to_timestamp(at).is_ok_and(|here| here == there))
+}
+
 /// One task's row, `index` of `count` at `depth`, with `done` of its subtasks finished (done,
 /// all) where it has any: what every listing of tasks shows of it.
 #[must_use]
@@ -413,8 +420,9 @@ pub fn task_row(cx: &Context<'_>, task: &crate::model::Task, depth: u32, index: 
         due_time: task.due.as_ref().and_then(|due| due.time),
         value: {
             // "2 of 5 subtasks done": what a parent's row holds, whether or not they show.
-            // A due time held to one place's zone says so: its time is that zone's.
-            let zone = task.due.as_ref().and_then(|due| due.timezone.as_ref()).map(|zone| format!("{zone} time"));
+            // A due time held to one place's zone says so, its time being that zone's, but where the
+            // clock is the same here: a calendar's says one of every time it gives.
+            let zone = task.due.as_ref().filter(|due| !is_on_the_clock_here(due, cx.now)).and_then(|due| due.timezone.as_ref()).map(|zone| format!("{zone} time"));
             // A start still to come and a deadline, after the due date they stand beside.
             let today = cx.now.date();
             let start = task

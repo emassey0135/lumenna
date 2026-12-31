@@ -103,7 +103,7 @@ pub fn run_command(lumenna: &mut Lumenna, ui: &mut Ctx<Lumenna>, id: &str, on: O
         "about" => ui.document(lumenna.words.about_lines.join("\n")),
         "home" => crate::home::go_home(lumenna, ui),
         // A heading of Home's: the app opens Home on it, unfolded, and Home shows over nothing.
-        "projects" | "labels" | "filters" => {
+        "projects" | "labels" | "filters" | "calendars" => {
             crate::home::go_home(lumenna, ui);
             lumenna.send(ShellEvent::Key(id.to_owned()));
         }

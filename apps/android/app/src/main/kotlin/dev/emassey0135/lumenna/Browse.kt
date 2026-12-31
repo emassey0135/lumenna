@@ -100,7 +100,11 @@ fun GroupScreen(core: Core, navigator: Navigator, group: SidebarGroup) {
     val screen = remember(sidebar) { arrangement(sidebar).groups.firstOrNull { it.group == group } }
     val heading = screen?.heading
     // What choosing one does, in the core's words: a label's tasks are the ones wearing it.
-    val openLabel = if (group == SidebarGroup.LABELS) appWords.showTasksWearingIt else appWords.showItsTasks
+    val openLabel = when (group) {
+        SidebarGroup.LABELS -> appWords.showTasksWearingIt
+        SidebarGroup.CALENDARS -> appWords.showItsEvents
+        else -> appWords.showItsTasks
+    }
     ScreenFrame(heading?.title.orEmpty(), core, navigator, actions = {
         heading?.offered?.firstOrNull { it.kind == ActionKind.NEW }?.let { new ->
             IconButton(onClick = { app.send(ShellEvent.ActOn(ActingOn.Held(Side.SIDEBAR, heading.key), new)) }) { Icon(Icons.Filled.Add, contentDescription = new.name) }

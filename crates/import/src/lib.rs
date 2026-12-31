@@ -13,6 +13,7 @@
 //! its own, and counted ([`Odd`]), and what a format leaves out is said.
 
 mod columns;
+mod feed;
 mod found;
 mod google;
 mod ics;
@@ -32,6 +33,7 @@ mod zip;
 pub use columns::{Asks, DAY_FIRST, Field, MONTH_FIRST, THE_REST};
 pub use found::{Found, FoundProject, FoundSection, FoundTask, Known, Odd, System};
 pub use todoist_api::{Account as TodoistAccount, RESOURCES as TODOIST_RESOURCES, read_todoist};
+pub use feed::{Feed, read_feed};
 pub use ics::{EventOdd, Events, LoneDay, apart_of};
 pub use place::{Placed, place};
 pub use values::Clock;

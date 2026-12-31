@@ -37,6 +37,8 @@ pub enum Completing {
     Label,
     /// A saved filter's name.
     SavedFilter,
+    /// A calendar's name.
+    Calendar,
 }
 
 impl Lumenna {
@@ -54,6 +56,7 @@ impl Lumenna {
             Completing::Filter => return self.complete_text(text, cursor, Syntax::Filter),
             Completing::Project => ("project", titles(self.list_projects()?.rows)),
             Completing::Label => ("label", titles(self.list_labels()?.rows)),
+            Completing::Calendar => ("calendar", self.list_calendars()?.calendars.into_iter().map(|calendar| calendar.name).collect()),
             Completing::SavedFilter => {
                 ("saved filter", self.list_filters()?.filters.into_iter().map(|filter| filter.name).collect())
             }

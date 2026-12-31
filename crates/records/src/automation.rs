@@ -151,6 +151,7 @@ fn choose(kind: ParameterKind) -> Option<&'static str> {
         ParameterKind::Project => "Choose a Project",
         ParameterKind::Labels => "Choose a Label",
         ParameterKind::Template => "Choose a Template",
+        ParameterKind::Calendar => "Choose a Calendar",
         ParameterKind::Priority => "Choose a Priority",
         ParameterKind::Flag => "Choose Yes or No",
         ParameterKind::Block | ParameterKind::Series => "Choose a Block",
@@ -297,6 +298,8 @@ pub enum Answers {
     Filters,
     /// The templates.
     Templates,
+    /// The calendars followed.
+    Calendars,
     /// The reminders a task or a block has.
     Reminders,
     /// What to work on.
@@ -324,6 +327,7 @@ impl Answers {
             Assisted::Plan(_) => Answers::Plan,
             Assisted::Filters(_) => Answers::Filters,
             Assisted::Templates(_) => Answers::Templates,
+            Assisted::Calendars(_) => Answers::Calendars,
             Assisted::Reminders(_) => Answers::Reminders,
             Assisted::Choices(_) => Answers::Choices,
             Assisted::Replan(_) => Answers::Replan,
@@ -338,13 +342,14 @@ impl Answers {
     #[must_use]
     pub fn to(id: &str) -> Option<Answers> {
         Some(match id {
-            "list_tasks" | "search_tasks" | "list_blocks" | "list_upcoming" | "list_projects" | "list_sections" | "list_labels" | "review" | "report" => {
+            "list_tasks" | "search_tasks" | "list_blocks" | "list_upcoming" | "list_projects" | "list_sections" | "list_labels" | "list_calendar_events" | "review" | "report" => {
                 Answers::Rows
             }
             "show_task" => Answers::Task,
             "day" => Answers::Plan,
             "list_filters" => Answers::Filters,
             "list_templates" => Answers::Templates,
+            "list_calendars" => Answers::Calendars,
             "list_reminders" => Answers::Reminders,
             "what_should_i_work_on" => Answers::Choices,
             "propose_replan" => Answers::Replan,
@@ -353,7 +358,7 @@ impl Answers {
             "apply_replan" => Answers::Replanned,
             "apply_day_plan" => Answers::DayPlanned,
             "add_task" | "edit_task" | "complete_task" | "uncomplete_task" | "trash_task" | "erase_task_permanently"
-            | "erase_everything_deleted" | "restore_task" | "move_task" | "duplicate" | "new_from_template" | "save_template" | "rename_template" | "delete_template" | "add_section" | "edit_project" | "edit_block" | "assign" | "unassign" | "start_timer" | "start_on"
+            | "erase_everything_deleted" | "restore_task" | "move_task" | "duplicate" | "new_from_template" | "save_template" | "rename_template" | "delete_template" | "show_calendar" | "show_calendars" | "add_section" | "edit_project" | "edit_block" | "assign" | "unassign" | "start_timer" | "start_on"
             | "add_reminder" | "edit_reminder" | "remove_reminder" | "cancel_block_day" | "restore_block_day" | "toggle_timer" | "mark_reviewed" | "review_every" | "reconsider_task" | "check_in_energy" | "undo" | "redo" => Answers::Change,
             _ => return None,
         })
@@ -368,6 +373,7 @@ impl Answers {
             Answers::Plan => &[SUMMARY, BLOCK_IDS, BLOCK_TITLES, SITTING_IDS, SITTING_TITLES],
             Answers::Filters => &[IDS, NAMES, QUERIES],
             Answers::Templates => &[IDS, NAMES, KINDS],
+            Answers::Calendars => &[IDS, NAMES, DETAILS],
             Answers::Reminders => &[COUNT, IDS, TITLES, TIMES],
             Answers::Choices => &[IDS, TITLES, REASONS],
             Answers::Replan | Answers::DayPlan => &[SENTENCES],
@@ -387,8 +393,9 @@ const COUNT: Output = Output("count", "Count", "How many it lists.", false);
 const IDS: Output = Output("ids", "Identifiers", "Each one's identifier, in the order listed.", true);
 const TITLES: Output = Output("titles", "Titles", "Each one's title, in the order listed.", true);
 const VALUES: Output = Output("values", "Values", "What each one says after its title, in the order listed: a report's time logged and estimated.", true);
-const NAMES: Output = Output("names", "Names", "Each saved filter's name, in the order listed.", true);
+const NAMES: Output = Output("names", "Names", "Each one's name, in the order listed.", true);
 const KINDS: Output = Output("kinds", "Kinds", "What each template makes, in the order listed: a task, a project or a block.", true);
+const DETAILS: Output = Output("details", "Details", "How each calendar stands, in the order listed: how many events it has or that it is hidden, and its sets.", true);
 const QUERIES: Output = Output("queries", "Queries", "Each saved filter's query, in the order listed.", true);
 const TIMES: Output = Output("times", "Times", "When each reminder goes off, in words, in the order listed.", true);
 const REASONS: Output = Output("reasons", "Reasons", "Why each is offered, in the order listed.", true);
@@ -509,6 +516,11 @@ pub fn automated(answer: &Assisted) -> Automated {
                 (&SITTING_TITLES, sittings().map(|s| s.title.clone()).collect()),
             ])
         }
+        Assisted::Calendars(x) => (x.notices.clone(), vec![
+            (&IDS, x.calendars.iter().map(|c| c.id.clone()).collect()),
+            (&NAMES, x.calendars.iter().map(|c| c.name.clone()).collect()),
+            (&DETAILS, x.calendars.iter().map(|c| c.detail.clone()).collect()),
+        ]),
         Assisted::Templates(x) => (x.notices.clone(), vec![
             (&IDS, x.templates.iter().map(|t| t.id.clone()).collect()),
             (&NAMES, x.templates.iter().map(|t| t.name.clone()).collect()),

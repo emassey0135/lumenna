@@ -1,11 +1,11 @@
-;;; lumenna-organise.el --- Lumenna's projects, labels and saved filters -*- lexical-binding: t; -*-
+;;; lumenna-organise.el --- Lumenna's projects, labels, filters and calendars -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 Elijah Massey
 ;; SPDX-License-Identifier: MPL-2.0
 
 ;;; Commentary:
 
-;; Projects, labels and saved filters: opened with RET, and also made,
+;; Projects, labels, saved filters and calendars: opened with RET, and also made,
 ;; renamed, reordered and removed.  Each is a part of the app's places, as
 ;; every app's sidebar has them, drawn in a buffer of its own beside the
 ;; places' buffer; M-p and M-n move one up or down, as Org moves a subtree.
@@ -14,7 +14,7 @@
 
 (require 'lumenna)
 
-;; Every action on a project, label or saved filter is the row's own; these
+;; Every action on a project, label, saved filter or calendar is the row's own; these
 ;; are the keys for them.  Adding one is its heading's action.
 (lumenna-define-action lumenna-act-new-inside ("new_inside")
   "Add a project inside the one at point.")
@@ -31,7 +31,7 @@ much a whole area does.")
 A label into any other, for a near-duplicate a typo made; a project into one of
 its own name, as two devices each make one.")
 (lumenna-define-action lumenna-act-colour ("colour")
-  "Give the project, label or saved filter at point a colour, or none.
+  "Give the project, label, saved filter or calendar at point a colour, or none.
 The name always shows too.")
 (lumenna-define-action lumenna-act-emoji ("emoji")
   "Give the project at point an emoji, or take it off.
@@ -41,12 +41,20 @@ line here shows it.")
   "Give the project at point a field of your own, change one or take one off.
 Asks which, then what it says; a new one is its name, an equals sign and
 what it says, as in Client=Acme.")
+(lumenna-define-action lumenna-act-hide ("hide" "show")
+  "Leave the events of the calendar at point out of everything, or show them again.")
+(lumenna-define-action lumenna-act-update ("update")
+  "Read the calendar at point again now.")
+(lumenna-define-action lumenna-act-sets ("sets")
+  "Say which sets the calendar at point is in.")
+(lumenna-define-action lumenna-act-show-only ("show_only")
+  "Show the calendars of one set and hide the rest.")
 (lumenna-define-action lumenna-act-change-query ("change_query")
   "Change the query of the saved filter at point.")
 
 (defvar-local lumenna--group nil
   "The places' heading this buffer lists what is under.
-\"Projects\", \"Labels\" or \"Filters\".")
+\"Projects\", \"Labels\", \"Filters\" or \"Calendars\".")
 
 (defun lumenna--group-rows ()
   "What sits under this buffer's heading in the places, the heading first."
@@ -59,7 +67,7 @@ what it says, as in Client=Acme.")
           (seq-take-while (lambda (row) (> (or (plist-get row :depth) 0) 0)) rows))))
 
 (define-derived-mode lumenna-group-mode lumenna-home-mode "Lumenna"
-  "Part of the places: the projects, the labels or the saved filters."
+  "Part of the places: the projects, the labels, the saved filters or the calendars."
   (setq-local lumenna--draw #'lumenna--group-rows))
 
 (defun lumenna--show-group (group name mode)
@@ -83,7 +91,7 @@ what it says, as in Client=Acme.")
     (pop-to-buffer-same-window buffer)))
 
 (defun lumenna--add-from-heading ()
-  "Do what this buffer's heading offers: add a project, label or filter."
+  "Do what this buffer's heading offers: add a project, label, filter or calendar."
   (let ((heading (save-excursion (goto-char (point-min)) (lumenna--row-here))))
     (lumenna-act (lumenna-heading-action lumenna--group) heading)))
 
@@ -165,6 +173,26 @@ A filter is kept as typed, so \"today\" means today whenever it is opened.
   (interactive)
   (lumenna--add-from-heading))
 
+;;;; Calendars
+
+(define-derived-mode lumenna-calendars-mode lumenna-group-mode "Lumenna Calendars"
+  "The calendars you follow, whose events are in your days.
+RET shows what is coming in one.
+
+\\{lumenna-calendars-mode-map}"
+  (lumenna--mode-name '(word :calendars)))
+
+;;;###autoload
+(defun lumenna-calendars ()
+  "Show the calendars you follow."
+  (interactive)
+  (lumenna--show-group "Calendars" '(word :calendars) #'lumenna-calendars-mode))
+
+(defun lumenna-calendar-add ()
+  "Follow a calendar by its address, as the Calendars heading offers."
+  (interactive)
+  (lumenna--add-from-heading))
+
 ;;;; Menus
 
 (lumenna-define-keys lumenna-projects-mode
@@ -209,6 +237,18 @@ A filter is kept as typed, so \"today\" means today whenever it is opened.
    ("C" (kinds "colour") lumenna-act-colour)
    ("M-p" (kinds "move_up") lumenna-act-move-up)
    ("M-n" (kinds "move_down") lumenna-act-move-down)
+   ("d" (kinds "delete") lumenna-act-delete)))
+
+(lumenna-define-keys lumenna-calendars-mode
+  (:calendar_at_point
+   ("RET" (word :show_its_events) lumenna-activate)
+   ("a" (command "new-calendar") lumenna-calendar-add)
+   ("H" (kinds "hide" "show") lumenna-act-hide)
+   ("U" (kinds "update") lumenna-act-update)
+   ("r" (kinds "rename") lumenna-act-rename)
+   ("C" (kinds "colour") lumenna-act-colour)
+   ("e" (kinds "sets") lumenna-act-sets)
+   ("s" (kinds "show_only") lumenna-act-show-only)
    ("d" (kinds "delete") lumenna-act-delete)))
 
 (provide 'lumenna-organise)

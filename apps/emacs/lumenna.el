@@ -1718,6 +1718,7 @@ RET opens a place or does an action; ? shows every command."
    ("p" :projects lumenna-projects)
    ("l" :labels lumenna-labels)
    ("f" (word :filters) lumenna-filters)
+   ("c" (word :calendars) lumenna-calendars)
    ("b" (command "go-blocks") lumenna-blocks)
    ("h" (command "go-history") lumenna-history)
    ("v" (command "go-review") lumenna-review)

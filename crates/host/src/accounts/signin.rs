@@ -27,6 +27,10 @@ const AHEAD: SignedDuration = SignedDuration::from_secs(120);
 /// How long an answer is waited for: as long as a browser itself waits, in one.
 #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How many times over what is asked may be sent on.
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+const MOST_REDIRECTS: usize = 5;
 /// The most of an answer that is read.
 const LONGEST: usize = 1 << 20;
 
@@ -201,15 +205,32 @@ impl Answer {
     }
 }
 
-/// What asks a service: never sent on elsewhere with what it holds, and as patient as [`PATIENCE`].
-pub(super) fn client() -> Result<reqwest::Client> {
+/// Whether what is asked may be sent on to another address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Redirects {
+    /// Never: what is asked holds a sign-in, which is the address's alone.
+    Refused,
+    /// Yes, a few times and never from https to http: what is asked holds nothing but its address.
+    Followed,
+}
+
+/// What asks a service, as patient as [`PATIENCE`].
+#[cfg_attr(all(target_family = "wasm", target_os = "unknown"), expect(unused_variables, reason = "a browser follows them itself"))]
+pub(super) fn client(redirects: Redirects) -> Result<reqwest::Client> {
     let failed = |error: &dyn fmt::Display| LumennaError::new(format!("no connection can be made: {error}"));
     let builder = reqwest::Client::builder();
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     let builder = {
         // Another part of the process may have chosen already, which is as good.
         let _ = rustls::crypto::ring::default_provider().install_default();
-        builder.timeout(PATIENCE).redirect(reqwest::redirect::Policy::none())
+        let policy = match redirects {
+            Redirects::Refused => reqwest::redirect::Policy::none(),
+            Redirects::Followed => reqwest::redirect::Policy::custom(|attempt| {
+                let left_https = attempt.url().scheme() != "https" && attempt.previous().last().is_some_and(|from| from.scheme() == "https");
+                if left_https || attempt.previous().len() > MOST_REDIRECTS { attempt.stop() } else { attempt.follow() }
+            }),
+        };
+        builder.timeout(PATIENCE).redirect(policy).user_agent(crate::words::NAME)
     };
     // Android's own certificates are reached only through an app's Java, which this has none of.
     #[cfg(target_os = "android")]
@@ -228,9 +249,21 @@ pub(super) fn unreached(title: &str) -> LumennaError {
 /// Sends `request` to the service `title`, and gives its status and its answer, one longer than
 /// `longest` refused as it is read. An error never says what was sent.
 pub(super) async fn send(request: reqwest::RequestBuilder, title: &str, longest: usize) -> Result<(u16, Vec<u8>)> {
+    send_whole(request, title, longest).await.map(|answer| (answer.status, answer.body))
+}
+
+/// An answer whole.
+pub(super) struct Whole {
+    pub status: u16,
+    pub headers: reqwest::header::HeaderMap,
+    pub body: Vec<u8>,
+}
+
+/// As [`send`], with the answer's headers.
+pub(super) async fn send_whole(request: reqwest::RequestBuilder, title: &str, longest: usize) -> Result<Whole> {
     #[cfg_attr(all(target_family = "wasm", target_os = "unknown"), allow(unused_mut))]
     let mut answer = request.send().await.map_err(|_| unreached(title))?;
-    let status = answer.status().as_u16();
+    let (status, headers) = (answer.status().as_u16(), answer.headers().clone());
     let too_long = || LumennaError::new(format!("{title} answered with more than Lumenna reads at once"));
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     let read = {
@@ -246,7 +279,7 @@ pub(super) async fn send(request: reqwest::RequestBuilder, title: &str, longest:
     // A browser gives an answer whole, and holds the tab alone to its size.
     #[cfg(all(target_family = "wasm", target_os = "unknown"))]
     let read = answer.bytes().await.map_err(|_| unreached(title))?.to_vec();
-    if read.len() > longest { Err(too_long()) } else { Ok((status, read)) }
+    if read.len() > longest { Err(too_long()) } else { Ok(Whole { status, headers, body: read }) }
 }
 
 /// Sends `form` to `address` and reads the answer. An error names the service and never what was sent.
@@ -256,7 +289,7 @@ async fn ask(service: &Service, address: &str, form: &[(&str, &str)]) -> Result<
     if let Some(secret) = &service.client_secret {
         body.append_pair("client_secret", secret);
     }
-    let request = client()?
+    let request = client(Redirects::Refused)?
         .post(checked(address)?)
         .header("content-type", "application/x-www-form-urlencoded")
         .header("accept", "application/json")

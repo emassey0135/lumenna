@@ -86,6 +86,7 @@ fn populated() -> Populated {
     parent.external = Some(ExternalRef {
         provider: ExternalProvider::CalDav,
         source: "work".to_owned(),
+        also: ["another".to_owned()].into(),
         external_id: "abc-123".to_owned(),
         read_only: false,
         said: [("title".to_owned(), "0123456789abcdef".to_owned())].into(),
@@ -111,6 +112,22 @@ fn populated() -> Populated {
     assert_eq!(lumenna_store::export::template_contents(&template).unwrap(), held, "a template holds every field too");
     let mut old_template = lumenna_store::export::template_of("Old template", &held).unwrap();
     old_template.deleted_at = Some(now());
+
+    let calendar = lumenna_core::model::Calendar {
+        id: lumenna_core::external::calendar_id("caldav", "https://example.com/dav/work"),
+        provider: ExternalProvider::CalDav,
+        name: "Work calendar".to_owned(),
+        zone: Some(lumenna_core::model::TzName::new("Europe/London")),
+        color: Some("blue".to_owned()),
+        hidden: true,
+        sets: ["Office".to_owned(), "Travel".to_owned()].into(),
+        deleted_at: None,
+    };
+    let old_calendar = lumenna_core::model::Calendar {
+        id: lumenna_core::external::calendar_id("ics", "https://example.com/old.ics"),
+        deleted_at: Some(now()),
+        ..calendar.clone()
+    };
 
     let mut trashed = Task::new(ProjectId::INBOX, "Something private", OrderKey::middle());
     trashed.deleted_at = Some(now());
@@ -233,6 +250,8 @@ fn populated() -> Populated {
             docs.put_filter(&filter, None)?;
             docs.put_template(&template, None)?;
             docs.put_template(&old_template, None)?;
+            docs.put_calendar(&calendar, None)?;
+            docs.put_calendar(&old_calendar, None)?;
             for t in [&parent, &child, &trashed] {
                 docs.put_task(t, None)?;
             }
@@ -363,6 +382,9 @@ fn an_export_round_trips_everything_but_the_trash() {
     expected.templates.retain(|_, t| t.deleted_at.is_none());
     assert_eq!(rebuilt.templates, expected.templates);
     assert_eq!(rebuilt.templates.len(), 1);
+    expected.calendars.retain(|_, c| c.deleted_at.is_none());
+    assert_eq!(rebuilt.calendars, expected.calendars);
+    assert_eq!(rebuilt.calendars.len(), 1);
     assert_eq!(rebuilt.series, expected.series);
     assert_eq!(rebuilt.exceptions, expected.exceptions);
     assert_eq!(rebuilt.assignments, expected.assignments);

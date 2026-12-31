@@ -19,6 +19,13 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
   left alone a while after a refusal. Unpairing takes none back, and says so (`kept_by_unpaired`),
   and what was still to be handed over is not (`forget_handing`), or it would be, unasked, once the
   device is paired again.
+- **A calendar's address is one too** (`feeds.rs`, service "Calendar"), known by the address and not its
+  name, which two calendars can share. What is known of the last answer (its ETag, when, why not since)
+  is a local value beside it, `calendar:<account>`; a process says there that it is reading, by a write
+  only one can make. The identifier of the calendar leaves out a name and password in the address.
+  One followed no more is let go of a day later, so that undoing its removal asks for nothing.
+  An address holds no sign-in, so it alone is sent on where it is redirected (`Redirects::Followed`),
+  never from https to http.
 - **What asks a service first runs apart from the store's thread** (`act_online`): the answer is fetched
   with nothing held, then taken in as one edit. An account is kept only once its service took it.
 - **Where that key is, is said beside it** (`accounts-key`): the platform's keychain (`keychain.rs`:

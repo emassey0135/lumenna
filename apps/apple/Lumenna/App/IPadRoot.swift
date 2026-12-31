@@ -147,6 +147,7 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
     @objc func newProject() { sidebar.newProject() }
     @objc func newLabel() { sidebar.newLabel() }
     @objc func newFilter() { sidebar.newFilter() }
+    @objc func newCalendar() { sidebar.newCalendar() }
     /// The filter of the place shown, or being opened, where it has one, else of Tasks.
     @objc func filterTasks() {
         listInFront(offering: "filter") { root, shown in

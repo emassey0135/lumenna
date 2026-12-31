@@ -28,7 +28,7 @@ use jiff::ZonedDateTime;
 
 use crate::id::{AssignmentId, FilterId, LabelId, ProjectId, SectionId, TaskId};
 use crate::model::{
-    BlockAssignment, BlockException, BlockRef, BlockSeries, Device, ExceptionAction, Label,
+    BlockAssignment, BlockException, BlockRef, BlockSeries, Calendar, Device, ExceptionAction, Label,
     Project, Reminder, ReminderAck, SavedFilter, Section, Settings, Task, TaskCompletion, Template,
 };
 use crate::order::OrderKey;
@@ -157,6 +157,8 @@ pub enum Change {
     Filter(Box<Transition<SavedFilter>>),
     /// A template.
     Template(Box<Transition<Template>>),
+    /// A calendar followed.
+    Calendar(Box<Transition<Calendar>>),
     /// A block series, in the year it starts.
     Series(Box<Transition<BlockSeries>>),
     /// An exception, keyed by the occurrence it modifies.
@@ -225,6 +227,7 @@ impl Change {
             Self::Section(t) => Self::Section(Box::new(t.flip())),
             Self::Filter(t) => Self::Filter(Box::new(t.flip())),
             Self::Template(t) => Self::Template(Box::new(t.flip())),
+            Self::Calendar(t) => Self::Calendar(Box::new(t.flip())),
             Self::Series(t) => Self::Series(Box::new(t.flip())),
             Self::Exception(t) => Self::Exception(Box::new(t.flip())),
             Self::Assignment { year, transition } => {
@@ -624,6 +627,7 @@ pub fn purge_everything(snapshot: &Snapshot) -> Result<Vec<Edit>, EditError> {
         removed(snapshot.labels.values().filter(|l| l.deleted_at.is_some()), Change::Label),
         removed(snapshot.saved_filters.values().filter(|f| f.deleted_at.is_some()), Change::Filter),
         removed(snapshot.templates.values().filter(|t| t.deleted_at.is_some()), Change::Template),
+        removed(snapshot.calendars.values().filter(|c| c.deleted_at.is_some()), Change::Calendar),
         removed(snapshot.series.values().filter(|b| b.deleted_at.is_some() && !worked.contains(&b.id)), Change::Series),
     ];
     edits.push(Edit { description: String::new(), changes: changes.into_iter().flatten().collect() });

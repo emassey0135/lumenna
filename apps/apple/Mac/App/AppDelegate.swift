@@ -322,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "new-project": showMainWindow(nil); main?.sidebar.newProject()
         case "new-label": showMainWindow(nil); main?.sidebar.newLabel()
         case "new-filter": showMainWindow(nil); main?.sidebar.newSavedFilter()
+        case "new-calendar": showMainWindow(nil); main?.sidebar.newCalendar()
         case "filter": focusFilter()
         case "next-pane": main?.nextPane(nil)
         case "previous-pane": main?.previousPane(nil)

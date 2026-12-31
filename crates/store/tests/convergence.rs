@@ -557,6 +557,36 @@ fn templates_two_devices_save_apart_both_survive_a_merge_and_one_saved_over_by_b
 }
 
 #[test]
+fn a_calendar_two_devices_follow_apart_is_one_and_what_each_does_with_it_stays() {
+    use lumenna_core::external::calendar_id;
+    use lumenna_core::model::{Calendar, ExternalProvider};
+    let followed = Calendar {
+        id: calendar_id("ics", "https://example.com/work.ics"),
+        provider: ExternalProvider::IcsUrl,
+        name: "Work".to_owned(),
+        zone: None,
+        color: None,
+        hidden: false,
+        sets: std::collections::BTreeSet::new(),
+        deleted_at: None,
+    };
+    // Neither store has the calendars map yet, nor has heard of the other's.
+    let mut alice = Documents::new();
+    let mut bob = Documents::new();
+    alice.put_calendar(&followed, None).unwrap();
+    bob.put_calendar(&followed, None).unwrap();
+    alice.put_calendar(&Calendar { name: "Job".to_owned(), sets: ["Home".to_owned()].into(), ..followed.clone() }, Some(&followed)).unwrap();
+    bob.put_calendar(&Calendar { hidden: true, sets: ["Travel".to_owned()].into(), ..followed.clone() }, Some(&followed)).unwrap();
+    alice.merge(&mut bob).unwrap();
+    bob.merge(&mut alice).unwrap();
+    let merged = alice.snapshot().0.calendars;
+    assert_eq!(merged, bob.snapshot().0.calendars);
+    let one = &merged[&followed.id];
+    assert_eq!((merged.len(), one.name.as_str(), one.hidden), (1, "Job", true));
+    assert_eq!(one.sets, ["Home".to_owned(), "Travel".to_owned()].into());
+}
+
+#[test]
 fn a_template_a_newer_build_saved_is_carried_and_renamed_as_it_is_and_refused_when_used() {
     use lumenna_core::model::Template;
     use lumenna_store::export::template_contents;

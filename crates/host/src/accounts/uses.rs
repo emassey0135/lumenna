@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::{Account, Secret, signin};
 use crate::error::{LumennaError, Result};
 use crate::types::{Announced, Change};
-use crate::{Action, ActionKind, Answer, Lumenna, repaired};
+use crate::{Action, ActionKind, Answer, Lumenna, Subject, repaired};
 
 /// What begins the local value that says an account is still to be handed to a device: its identifier
 /// and the device's after.
@@ -50,7 +50,11 @@ impl Lumenna {
     ///
     /// If the store cannot be read.
     pub fn account_list(&self) -> Result<AccountList> {
-        let accounts = self.accounts()?;
+        let mut accounts = Vec::new();
+        for account in self.accounts()? {
+            let about = if account.service == lumenna_records::accounts::CALENDAR { Some(self.feed_line(&account.id)?) } else { None };
+            accounts.push((account, about));
+        }
         let me = crate::sync::this_node(&self.shared())?;
         self.with(|store| {
             let mut to: BTreeMap<String, Vec<NodeId>> = BTreeMap::new();
@@ -63,7 +67,7 @@ impl Lumenna {
             }
             let held: Vec<Held> = accounts
                 .into_iter()
-                .map(|Account { id, service, name, since }| Held { handing: to.remove(&id).unwrap_or_default(), id, service, name, since })
+                .map(|(Account { id, service, name, since }, about)| Held { handing: to.remove(&id).unwrap_or_default(), id, service, name, since, about })
                 .collect();
             Ok(lumenna_records::accounts::accounts(&held, &repaired(store), Some(me)))
         })
@@ -108,7 +112,7 @@ impl Lumenna {
         actions.into_iter().find(|action| action.kind == ActionKind::ImportFrom).ok_or_else(|| LumennaError::new(format!("nothing is brought in from {}", account.service)))
     }
 
-    /// Runs an account's `action` that asks its service something (`accounts::needs_network`).
+    /// Runs an account's or a calendar's `action` that asks its service something (`accounts::needs_network`).
     ///
     /// # Errors
     ///
@@ -116,6 +120,13 @@ impl Lumenna {
     pub async fn act_online(&self, action: Action, answer: Answer) -> Result<Change> {
         if !lumenna_records::accounts::needs_network(&action) {
             return self.act(action, answer);
+        }
+        if action.subject == Subject::Calendar {
+            return match answer {
+                Answer::Text { text } if action.kind == ActionKind::New => self.add_calendar(&text).await,
+                Answer::Yes if action.kind == ActionKind::Update => self.update_calendar(&action.target).await,
+                _ => Err(LumennaError::new("this needs the calendar's address")),
+            };
         }
         match answer {
             Answer::Text { text } => self.import_with(&action.target, &text).await,
@@ -214,6 +225,7 @@ impl Lumenna {
     pub fn take_away_account(&self, id: &str) -> Result<Change> {
         let account = super::entry(&self.store(), id)?.account;
         self.remove_account(id)?;
+        self.forget_feed(id)?;
         self.forget_handing(|account, _| account == id)?;
         self.note_own_accounts()?;
         Ok(Change::local(format!("Removed {} from this device", called(&account.service, &account.name))))
@@ -263,6 +275,11 @@ impl Lumenna {
     /// Takes in a sign-in that a paired device handed over.
     fn take_handed(&self, bytes: &[u8]) -> Result<()> {
         let parcel: Parcel = serde_json::from_slice(bytes).map_err(|_| LumennaError::new("it is not a sign-in this version of Lumenna reads"))?;
+        // Two calendars may be called alike, and one device's name for one be another's for the other.
+        if let Secret::Address(address) = &parcel.secret {
+            self.keep_address(&parcel.name, address)?;
+            return self.note_own_accounts();
+        }
         self.keep_account(&parcel.service, &parcel.name, &parcel.secret)
     }
 
@@ -339,7 +356,7 @@ async fn ask_todoist(address: &str, token: &str) -> Result<Vec<u8>> {
     if !token.bytes().all(|byte| byte.is_ascii_graphic()) {
         return Err(wrong());
     }
-    let request = signin::client()?
+    let request = signin::client(signin::Redirects::Refused)?
         .post(signin::checked(address)?)
         .header("authorization", format!("Bearer {token}"))
         .header("content-type", "application/x-www-form-urlencoded")

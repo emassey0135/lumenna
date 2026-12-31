@@ -197,6 +197,7 @@ pub fn listing(snapshot: &Snapshot, place: &Place, query: &str, now: &ZonedDateT
         Place::Blocks => Some(lumenna_records::plan::blocks(snapshot, now.date())),
         Place::History => Some(lumenna_records::lists::history(snapshot, now)),
         Place::Upcoming => Some(lumenna_records::lists::upcoming(snapshot, now)),
+        Place::Calendar { id, .. } => Some(lumenna_records::calendars::coming(snapshot, id, now)),
         Place::Review => Some(lumenna_records::review::review(snapshot, now)),
         Place::Report => Some(lumenna_records::report::report(snapshot, now)),
         _ => Some(lists::tasks_in(snapshot, place, query, now)),

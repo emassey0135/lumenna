@@ -45,7 +45,7 @@ fun Ui.runMenuCommand(id: String, on: ActingOn?) {
         "reminders-due" -> push(DueScreen())
         "about" -> push(AboutScreen())
         // A heading's places: Home, on the heading, unfolded, which the app shows.
-        "projects", "labels", "filters" -> {
+        "projects", "labels", "filters", "calendars" -> {
             goHome()
             send(ShellEvent.Key(id))
         }

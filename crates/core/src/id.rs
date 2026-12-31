@@ -114,6 +114,10 @@ id_type!(
     TemplateId
 );
 id_type!(
+    /// Identifies a [`Calendar`](crate::model::Calendar).
+    CalendarId
+);
+id_type!(
     /// Identifies a [`BlockSeries`](crate::model::BlockSeries).
     SeriesId
 );

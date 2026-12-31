@@ -809,6 +809,7 @@ impl App {
             "new-project" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Projects),
             "new-label" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Labels),
             "new-filter" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Filters),
+            "new-calendar" => crate::sidebar::new_in(self, lumenna_records::places::SidebarGroup::Calendars),
             "close-window" => self.window.set_visible(false),
             "quit" => self.quit(),
             // In a field, its own typing; elsewhere, the store.

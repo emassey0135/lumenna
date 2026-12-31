@@ -83,7 +83,7 @@ fn typed(kind: K, name: &str, value: &str) -> Result<Value> {
             serde_json::from_str(value).map_err(|e| CliError::Message(format!("{name} is not as it was proposed: {e}")))?
         }
         K::Fields => Value::from(value.lines().collect::<Vec<_>>()),
-        K::Text | K::Line | K::Query | K::Date | K::Task | K::Block | K::Series | K::Sitting | K::Reminder | K::Project | K::Template | K::Choice => {
+        K::Text | K::Line | K::Query | K::Date | K::Task | K::Block | K::Series | K::Sitting | K::Reminder | K::Project | K::Template | K::Calendar | K::Choice => {
             Value::from(value)
         }
     })

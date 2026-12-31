@@ -160,6 +160,8 @@ pub struct ShellWords {
     pub browse: String,
     /// Saved filters, where a short title is wanted: "Filters".
     pub filters: String,
+    /// Calendars' own list.
+    pub calendars: String,
     /// The list of reminders due: "Reminders Due".
     pub reminders_due: String,
     /// A device's own menu of the day's actions: "Day Actions".
@@ -217,6 +219,8 @@ pub struct ShellWords {
     pub show: String,
     /// A project's or a saved filter's: "Show Its Tasks".
     pub show_its_tasks: String,
+    /// Opening a calendar's row.
+    pub show_its_events: String,
     /// A label's: "Show the Tasks Wearing It".
     pub show_tasks_wearing_it: String,
     /// A sitting's: "Show the Task".
@@ -528,6 +532,8 @@ pub struct EmacsWords {
     pub label_at_point: String,
     /// "The Filter at Point".
     pub filter_at_point: String,
+    /// A calendar's keys' heading.
+    pub calendar_at_point: String,
     /// "The Setting at Point".
     pub setting_at_point: String,
     /// "The Device at Point".
@@ -757,6 +763,11 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::NewFromTemplate => "New from Template",
         K::ImportFrom => "Import",
         K::HandOver => "Use on Another Device",
+        K::Hide => "Hide",
+        K::Show => "Show",
+        K::ShowOnly => "Show Only a Set",
+        K::Sets => "Sets",
+        K::Update => "Update Now",
     };
     title.to_owned()
 }
@@ -775,7 +786,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::EraseEverythingDeleted, K::ShowDay, K::MarkReviewed, K::ReviewEvery, K::Reconsider, K::OpenProject,
         K::Energy, K::CheckIn,
         K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share, K::Duplicate, K::SaveAsTemplate, K::NewFromTemplate,
-        K::ImportFrom, K::HandOver,
+        K::ImportFrom, K::HandOver, K::Hide, K::Show, K::ShowOnly, K::Sets, K::Update,
     ]
 };
 
@@ -798,6 +809,7 @@ fn emacs_words(c: &dyn Fn(&str) -> String) -> EmacsWords {
         project_at_point: c("The Project at Point"),
         label_at_point: c("The Label at Point"),
         filter_at_point: c("The Filter at Point"),
+        calendar_at_point: c("The Calendar at Point"),
         setting_at_point: c("The Setting at Point"),
         device_at_point: c("The Device at Point"),
         reminder_at_point: c("The Reminder at Point"),
@@ -942,6 +954,7 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         the_day: c("The Day"),
         browse: core::browse(sentence),
         filters: c("Filters"),
+        calendars: c("Calendars"),
         reminders_due: core::reminders_due(sentence),
         day_actions: core::day_actions(sentence),
         place_actions: core::place_actions(sentence),
@@ -970,6 +983,7 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         open: c("Open"),
         show: c("Show"),
         show_its_tasks: c("Show Its Tasks"),
+        show_its_events: c("Show Its Events"),
         show_tasks_wearing_it: c("Show the Tasks Wearing It"),
         show_the_task: c("Show the Task"),
         show_details: c("Show Details"),

@@ -1625,6 +1625,20 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         ],
         // No service is asked: there is no account.
         K::ImportFrom => &[&["account", "list"], &["account", "import", "todoist"]],
+        // No calendar is followed, and none is asked for.
+        K::Hide => &[&["calendar", "hide", "Work"]],
+        K::Show => &[&["calendar", "show", "Work"]],
+        K::ShowOnly => &[&["calendar", "show-only", "Work"], &["calendar", "show-only"]],
+        K::Sets => &[&["calendar", "sets", "Work", "Office, Travel"], &["calendar", "sets", "Work"]],
+        K::Update => &[
+            &["calendar", "add", "not an address"],
+            &["calendar", "update", "Work"],
+            &["calendar", "rename", "Work", "Office"],
+            &["calendar", "colour", "Work", "red"],
+            &["calendar", "events", "Work"],
+            &["calendar", "rm", "Work", "--yes"],
+            &["calendar", "list"],
+        ],
         K::HandOver => &[&["account", "share", "todoist", "{nobody}"], &["account", "remove", "todoist", "--yes"]],
         K::Unpair => &[&["device", "unpair", "{nobody}", "--yes"]],
         K::Reminders => &[&["reminder", "list", "{essay}"], &["reminder", "add", "{essay}", "--at", "due", "--before", "10m"]],
@@ -1649,9 +1663,9 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
 }
 
 /// What may be refused by the store as it stands rather than done: a device's, with none
-/// paired; an account's, with none signed in to; a reminder's delivery, with one device; carrying, which needs a sitting left short.
+/// paired; an account's, with none signed in to; a calendar's, with none followed; a reminder's delivery, with one device; carrying, which needs a sitting left short.
 /// Each is still run, and has to reach the surface, which refuses in its own words.
-const MAY_BE_REFUSED: &[&str] = &["device", "account", "deliver", "carry", "carry-rest"];
+const MAY_BE_REFUSED: &[&str] = &["device", "account", "calendar", "deliver", "carry", "carry-rest"];
 
 /// A store with something for every action to act on, and its records' identifiers.
 struct Seeded {
@@ -1752,7 +1766,8 @@ fn every_action_the_app_offers_has_a_command_that_does_it() {
         K::Reminders, K::EndNow, K::Extend, K::EndDay, K::ClearDay, K::CarryForward, K::WhatNow, K::CarryRest,
         K::Replan, K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone,
         K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay, K::Join, K::OpenPlace, K::Duplicate,
-        K::SaveAsTemplate, K::NewFromTemplate, K::ImportFrom, K::HandOver,
+        K::SaveAsTemplate, K::NewFromTemplate, K::ImportFrom, K::HandOver, K::Hide, K::Show,
+        K::ShowOnly, K::Sets, K::Update,
     ];
     let seeded = Seeded::new();
     for kind in kinds {

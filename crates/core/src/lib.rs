@@ -9,6 +9,7 @@
 //!
 //! Where a decision looks arbitrary, the reasoning is recorded next to the code.
 
+pub mod calendars;
 pub mod colour;
 pub mod copy;
 pub mod custom;

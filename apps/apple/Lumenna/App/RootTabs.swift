@@ -123,6 +123,7 @@ final class RootTabs: UITabBarController, CommandActions, PlaceFollowing {
     @objc func newProject() { openFromBrowse(.group(.projects)) { ($0 as? PlacesViewController)?.add() } }
     @objc func newLabel() { openFromBrowse(.group(.labels)) { ($0 as? PlacesViewController)?.add() } }
     @objc func newFilter() { openFromBrowse(.group(.filters)) { ($0 as? PlacesViewController)?.add() } }
+    @objc func newCalendar() { openFromBrowse(.group(.calendars)) { ($0 as? PlacesViewController)?.add() } }
 
     /// One of Browse's places, then `then` on its screen.
     private func openFromBrowse(_ kind: LumennaApp.SidebarKind, following: Bool = false, then: ((UIViewController) -> Void)? = nil) {

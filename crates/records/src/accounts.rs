@@ -32,6 +32,9 @@ pub struct Importer {
     hint: &'static str,
 }
 
+/// What an account is with that is the address of a calendar followed.
+pub const CALENDAR: &str = "Calendar";
+
 /// Every one there is.
 pub const IMPORTERS: [Importer; 1] = [Importer {
     id: "todoist",
@@ -80,6 +83,8 @@ pub struct Held {
     pub since: Timestamp,
     /// The devices it is still to be handed to.
     pub handing: Vec<NodeId>,
+    /// How it is doing, where it says: when a calendar was last read, and why not since.
+    pub about: Option<String>,
 }
 
 /// An account as a sentence names it: "Todoist (kim@example.com)".
@@ -185,9 +190,14 @@ fn actions(account: &Held, shown: &str, also_on: &[String], others: bool) -> Vec
         [one] => format!(" {one} has it too, and keeps it."),
         more => format!(" {} have it too, and keep it.", listed(more)),
     };
+    let message = if account.service == CALENDAR {
+        format!("This device no longer reads the calendar, which stays as it is now, and up to date for as long as another of your devices reads it.{still} To follow it no more, remove it under Calendars.")
+    } else {
+        format!("This device can no longer sign in with it. What it brought in stays.{still} To end Lumenna's access everywhere, take it back in {}'s own settings.", account.service)
+    };
     let asks = Question::Confirm {
         title: format!("Remove {shown} from this device?"),
-        message: format!("This device can no longer sign in with it. What it brought in stays.{still} To end Lumenna's access everywhere, take it back in {}'s own settings.", account.service),
+        message,
         yes: "Remove".to_owned(),
     };
     actions.push(action(ActionKind::Delete, format!("Remove {shown}"), format!("Remove {shown}"), &account.id, asks));
@@ -216,6 +226,9 @@ pub fn accounts(held: &[Held], snapshot: &Snapshot, this: Option<NodeId>) -> Acc
             let alone = held.iter().filter(|other| other.service == account.service).count() == 1;
             let shown = if alone { account.service.as_str() } else { name.as_str() };
             let mut line = format!("{name}, added {}", long_date(day_of(account.since)));
+            if let Some(about) = &account.about {
+                line += &format!(", {about}");
+            }
             if !also_on.is_empty() {
                 line += &format!(", also on {}", listed(&also_on));
             }
@@ -280,18 +293,23 @@ fn is_browser(device: &Device) -> bool {
 /// Whether running `action` asks a service something, which whoever runs it does off its own thread.
 #[must_use]
 pub fn needs_network(action: &Action) -> bool {
-    (action.subject, action.kind) == (Subject::Account, ActionKind::ImportFrom)
+    use ActionKind as K;
+    matches!((action.subject, action.kind), (Subject::Account, K::ImportFrom) | (Subject::Calendar, K::New | K::Update))
 }
 
-/// Whether the line `action` asks for is a secret, such as a service's token.
+/// Whether the line `action` asks for is a secret, such as a service's token. A calendar's address may
+/// be one too, and is shown: it is long, and pasted, and the person has to see that it is whole.
 #[must_use]
 pub fn asks_a_secret(action: &Action) -> bool {
-    needs_network(action) && matches!(action.question, Question::Text { .. })
+    action.subject == Subject::Account && needs_network(action) && matches!(action.question, Question::Text { .. })
 }
 
 /// What is said as `action`, one that [`needs_network`], begins: a service can take a while to answer.
 #[must_use]
 pub fn asking(action: &Action) -> String {
+    if action.subject == Subject::Calendar {
+        return action.other.as_ref().map_or_else(|| "Reading the calendar".to_owned(), |name| format!("Updating {name}"));
+    }
     let service = action.other.as_deref().or(importer(&action.target).map(|one| one.title)).unwrap_or(&action.target);
     format!("Asking {service} for your tasks")
 }

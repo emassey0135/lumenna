@@ -57,8 +57,8 @@ one `lum rpc` the module keeps for its session. `Lumenna/` is the module as it s
   given among `Invoke-LumennaOperation`'s arguments is an answer already, true or false. A calling
   function's own `-WhatIf` is read from its session state (`$WhatIfPreference`), since a module's
   functions do not see it and its dry run would write.
-- **A listing's items are written one by one** (`rows`, `filters`, `reminders`, `choices`,
-  `operations`), so
+- **A listing's items are written one by one** (`rows`, `filters`, `templates`, `calendars`,
+  `reminders`, `choices`, `operations`), so
   the pipeline binds each; anything else is the record whole, without `version` and `result`.
   Each is named `Lumenna.<Kind>` for `Lumenna.Format.ps1xml`. Notices are warnings; a listing's
   announcement and a filter's readback are verbose. Nothing here composes a sentence of its own.

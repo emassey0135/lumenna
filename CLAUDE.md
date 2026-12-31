@@ -39,7 +39,7 @@ crates/store/   Automerge documents + the SQLite file they live in.
 crates/records/ what a person is told, as records built from a snapshot alone: rows and their
                 actions, questions, forms, the listings, the day, what a pick offers, the
                 proposals, the words. No store.
-crates/import/  the files other task managers export, and calendars' (.ics): told apart by what they
+crates/import/  the files other task managers export, and calendars' (.ics, and one followed: `feed`): told apart by what they
                 hold, read into one shape, and what that makes of a store as it stands. Pure: no store, no words said
                 but its notices.
 crates/host/    the command surface: the `Lumenna` object, one method per operation, over the
@@ -133,6 +133,17 @@ crosses the FFI.
   one sent again after a change updates it; one called off goes to the trash, one day of a repeating
   event changes that day, and the person's own block come back is left alone. Taken in, it is the
   person's change, one undo (`Store::taking_in`, then `apply_recorded`).
+- **A calendar followed is a record and a place** (`core::calendars`, `records::calendars`, `Place::Calendar`,
+  under the sidebar's Calendars), synced like any other, and its events are blocks taken in by
+  `take_in`, their `source` the calendar's identifier, worked out from its address without what is
+  secret of it. **The address is this device's alone**, an account like any sign-in
+  (`accounts/feeds.rs`), handed over like one: whichever devices have it read the calendar about hourly
+  while they sync, one process at a time, and the rest have what they read. **Hiding one changes what every
+  reader is given, never the store** (`leave_out_hidden`, in the host's `repaired`): no listing, plan,
+  reminder or glance asks whether a calendar is hidden, and what compares with its source
+  (`take_in`, undo, removing one) takes the store's own snapshot. A meeting two calendars have is one block
+  (`ExternalRef::also`), there while either has it and is shown. A set is a name on each calendar
+  in it, and showing only one hides the rest: there is no set apart from its calendars.
 - **A file opened from outside is read back and asked about first** (`Event::OpenFile`,
   `Lumenna::open_file`), whatever it is, since nobody says who sent it; one the person picks in Settings
   is not. An event added so is then shown on its day. A shell hands over the file's name and bytes and
@@ -284,7 +295,7 @@ crosses the FFI.
   test: change it there, then each file.
 - **Colours are the core's palette** (`lumenna_core::colour`, `records::colours`): eleven named
   colours, each with a value for a light background and one for a dark, both of 3:1 contrast.
-  A project, label or saved filter takes one by its Colour pick (`colour_choices`, "No colour"
+  A project, label, saved filter or calendar takes one by its Colour pick (`colour_choices`, "No colour"
   first), a block by its form's choice; a name outside the palette is refused. What is drawn
   carries a `Swatch`: a client draws it beside the name in the platform's light or dark
   appearance, never in place of it, since the name is said and shown too. A stored name the
@@ -677,7 +688,7 @@ directly (8805659 is the last commit before the move). How the app works inside 
   `text`), so a sidebar that shows two lines never cuts the line apart, and its `key`
   (`SidebarEntry::key_of`, `sidebar_key` over the FFI), which names its place or heading and a
   shell hands back.
-- **A project, a label and a saved filter are places by identifier** (`Place`, its `name` beside
+- **A project, a label, a saved filter and a calendar are places by identifier** (`Place`, its `name` beside
   it): two devices can each make a project called Work, and each is a place of its own, listing,
   counting and taking new tasks for itself alone. A shell never finds a place by its name and
   never makes a `Place` of one: it hands back the one a sidebar entry, a tab or the view gave it,

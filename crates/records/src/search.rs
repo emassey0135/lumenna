@@ -99,10 +99,12 @@ pub enum SearchKind {
     Filter,
     /// A block series.
     Block,
+    /// A calendar followed.
+    Calendar,
 }
 
-/// Every document a platform keeps an index of: open tasks, projects, labels, saved filters and
-/// blocks. What is done or in the trash is left out, so a search never offers it.
+/// Every document a platform keeps an index of: open tasks, projects, labels, saved filters,
+/// calendars and blocks. What is done or in the trash is left out, so a search never offers it.
 ///
 /// # Errors
 ///
@@ -123,6 +125,9 @@ pub fn documents(snapshot: &Snapshot, now: &ZonedDateTime) -> Result<Vec<SearchD
     }
     for filter in snapshot.saved_filters.values().filter(|f| f.deleted_at.is_none()) {
         found.push(named(SearchKind::Filter, &Place::filter(filter), &filter.query));
+    }
+    for calendar in lumenna_core::calendars::followed(snapshot) {
+        found.push(named(SearchKind::Calendar, &Place::calendar(calendar), "Calendar"));
     }
     for series in snapshot.series.values().filter(|s| s.deleted_at.is_none()) {
         let id = format!("block:{}", series.id);

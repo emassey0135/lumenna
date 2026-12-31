@@ -99,6 +99,15 @@ internal object Assistant {
         return SavedFilters(filters.announcement, filters.notices, filters.filters.map { SavedFilter(it.id, it.name, it.query) }, filters.empty)
     }
 
+    fun followedCalendars(answer: Assisted): FollowedCalendars {
+        val calendars = (answer as? Assisted.Calendars)?.field0 ?: unexpected(answer)
+        return FollowedCalendars(
+            calendars.announcement, calendars.notices,
+            calendars.calendars.map { FollowedCalendar(it.id, it.name, it.detail, it.hidden, it.sets, it.fetched) },
+            calendars.empty,
+        )
+    }
+
     fun savedTemplates(answer: Assisted): SavedTemplates {
         val templates = (answer as? Assisted.Templates)?.field0 ?: unexpected(answer)
         return SavedTemplates(templates.announcement, templates.notices, templates.templates.map { SavedTemplate(it.id, it.name, it.detail) }, templates.empty)

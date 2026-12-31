@@ -649,7 +649,7 @@ class Shell(
         settingsPageOf(id)?.let { page -> return openSettingsPage(page) }
         when (id) {
             // A heading's places: Home, on the heading, unfolded, which the app shows.
-            "projects", "labels", "filters" -> goHome(ShellEvent.Key(id))
+            "projects", "labels", "filters", "calendars" -> goHome(ShellEvent.Key(id))
             "reminders-due" -> openDue()
             "filter" -> startFiltering()
             "keyboard-help" -> pushPage(Page.Help)

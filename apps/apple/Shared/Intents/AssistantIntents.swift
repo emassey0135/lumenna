@@ -17,12 +17,13 @@ import LumennaApp
 let assistantIntents: [any OperationIntent.Type] = [
     ListTasksIntent.self, SearchTasksIntent.self, ShowTaskIntent.self, ShowDayIntent.self, ListUpcomingIntent.self,
     ListBlocksIntent.self, ListProjectsIntent.self, ListSectionsIntent.self, ListLabelsIntent.self, ListSavedFiltersIntent.self,
+    ListCalendarsIntent.self, ListCalendarEventsIntent.self,
     ListTemplatesIntent.self, ListRemindersIntent.self, WhatShouldIWorkOnIntent.self, ProposeReplanIntent.self, ShowTimerIntent.self, ShowReportIntent.self,
     ProposeDayPlanIntent.self,
     AddTaskIntent.self, EditTaskIntent.self, CompleteTaskIntent.self, UncompleteTaskIntent.self,
     TrashTaskIntent.self, EraseTaskPermanentlyIntent.self, EraseEverythingDeletedIntent.self, RestoreTaskIntent.self,
     MoveTaskIntent.self, DuplicateIntent.self, NewFromTemplateIntent.self, SaveTemplateIntent.self,
-    RenameTemplateIntent.self, DeleteTemplateIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
+    RenameTemplateIntent.self, DeleteTemplateIntent.self, ShowCalendarIntent.self, ShowCalendarsIntent.self, AddSectionIntent.self, EditProjectIntent.self, AddReminderIntent.self, EditReminderIntent.self,
     RemoveReminderIntent.self, EditBlockIntent.self, CancelBlockDayIntent.self, RestoreBlockDayIntent.self, AssignIntent.self,
     UnassignIntent.self, StartTimerIntent.self,
     PauseTimerIntent.self, StopTimerIntent.self, ToggleTimerIntent.self, StartOnIntent.self,
@@ -172,6 +173,45 @@ struct ListSavedFiltersIntent: OperationIntent {
         guard case let .filters(filters) = listed else { return .result(value: [], dialog: IntentDialog(said: listed.said)) }
         let documents = store.searchDocuments()
         return .result(value: filters.filters.map { SavedFilterEntity($0, found: documents) }, dialog: IntentDialog(said: listed.said))
+    }
+}
+
+struct ListCalendarsIntent: OperationIntent {
+    static let persistentIdentifier = "list_calendars"
+    static let title: LocalizedStringResource = "List Calendars"
+    static let description: IntentDescription? = IntentDescription(
+        "Every calendar the person follows, each with whether it is shown, the sets it is in and when it was last read.",
+        categoryName: "The Day",
+        searchKeywords: ["calendars", "subscriptions", "feeds"]
+    )
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
+        let listed = try store.assist(Self.persistentIdentifier)
+        guard case let .calendars(calendars) = listed else { return .result(value: [], dialog: IntentDialog(said: listed.said)) }
+        return .result(value: calendars.calendars.map(\.name), dialog: IntentDialog(said: listed.said))
+    }
+}
+
+struct ListCalendarEventsIntent: OperationIntent {
+    static let persistentIdentifier = "list_calendar_events"
+    static let title: LocalizedStringResource = "List a Calendar's Events"
+    static let description: IntentDescription? = IntentDescription(
+        "What is coming in a calendar the person follows, soonest first: each event at the next day it happens, and the tasks it gave that are not done.",
+        categoryName: "The Day",
+        searchKeywords: ["calendar", "events", "meetings", "assignments"]
+    )
+
+    @Parameter(title: "Calendar", description: "The calendar's name, as list_calendars has it.")
+    var calendar: String
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
+        let listed = try store.assist(Self.persistentIdentifier, ["calendar": .text(calendar)])
+        guard case let .rows(rows) = listed else { return .result(value: [], dialog: IntentDialog(said: listed.said)) }
+        return .result(value: rows.rows.map(\.title), dialog: IntentDialog(said: listed.said))
     }
 }
 
@@ -461,6 +501,46 @@ struct DeleteTemplateIntent: OperationIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         said(try store.assist(Self.persistentIdentifier, ["template": .text(template)]))
+    }
+}
+
+struct ShowCalendarIntent: OperationIntent {
+    static let persistentIdentifier = "show_calendar"
+    static let title: LocalizedStringResource = "Show or Hide a Calendar"
+    static let description: IntentDescription? = IntentDescription(
+        "Shows a calendar's events, or hides them everywhere, on every device. It is followed either way.",
+        categoryName: "The Day",
+        searchKeywords: ["calendar", "hide", "show"]
+    )
+
+    @Parameter(title: "Calendar", description: "The calendar's name, as list_calendars has it.")
+    var calendar: String
+    @Parameter(title: "Shown", description: "True to show its events, false to leave them out of the day, the plans and the reminders.")
+    var shown: Bool
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["calendar": .text(calendar), "shown": .flag(shown)]))
+    }
+}
+
+struct ShowCalendarsIntent: OperationIntent {
+    static let persistentIdentifier = "show_calendars"
+    static let title: LocalizedStringResource = "Show a Set of Calendars"
+    static let description: IntentDescription? = IntentDescription(
+        "Shows the calendars of one set and hides the rest, or shows every calendar.",
+        categoryName: "The Day",
+        searchKeywords: ["calendars", "set", "only", "focus"]
+    )
+
+    @Parameter(title: "Set", description: "The set's name, as list_calendars has it. Left out, every calendar is shown.")
+    var set: String?
+
+    @AppDependency private var store: AssistantStore
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        said(try store.assist(Self.persistentIdentifier, ["set": set.map { .text($0) }]))
     }
 }
 

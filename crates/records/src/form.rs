@@ -736,6 +736,7 @@ mod tests {
             anchored: false,
             colour: Some("teal".to_owned()),
             swatch: None,
+            calendar: None,
             emoji: Some("🎯".to_owned()),
             timezone: None,
             own_start: None,

@@ -84,6 +84,10 @@ pub(crate) enum Command {
     #[command(subcommand)]
     Filter(FilterCommand),
 
+    /// Work with the calendars you follow, whose events are in your days.
+    #[command(subcommand)]
+    Calendar(CalendarCommand),
+
     /// Work with templates: a task, a project or a block kept to be made again.
     #[command(subcommand)]
     Template(TemplateCommand),
@@ -1140,6 +1144,81 @@ pub(crate) enum FilterCommand {
     },
 }
 
+#[derive(Debug, Subcommand)]
+pub(crate) enum CalendarCommand {
+    /// Follow a calendar by the address it is published at, such as one that ends in .ics.
+    Add {
+        /// Its address. One that is private is better left out here, where other programs and your
+        /// shell's history see it, and typed when it is asked for.
+        address: Option<String>,
+    },
+    /// List the calendars you follow.
+    List,
+    /// List what is coming in one.
+    Events {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+    },
+    /// Read one again now, rather than within the hour.
+    Update {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+    },
+    /// Rename one on your devices. The calendar itself keeps its name.
+    Rename {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+        /// What to call it.
+        to: String,
+    },
+    /// Give one a colour, which its events are drawn in, or `none`.
+    Colour {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+        /// A colour name, such as `red`, or `none`.
+        colour: String,
+    },
+    /// Say which sets one is in, to show the calendars of a set together.
+    Sets {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+        /// The sets' names, separated by commas; none to take it out of all.
+        #[arg(default_value = "")]
+        sets: String,
+    },
+    /// Leave one's events out of everything, still following it.
+    Hide {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+    },
+    /// Show one's events again.
+    Show {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+    },
+    /// Show the calendars of one set and hide the rest, or show them all.
+    ShowOnly {
+        /// The set. Without it, every calendar is shown.
+        set: Option<String>,
+    },
+    /// Follow one no more: its events go with it, on every device.
+    Rm {
+        /// Its name.
+        #[arg(add = clap_complete::ArgValueCompleter::new(complete::calendars))]
+        name: String,
+        /// Skip the confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
 /// What a block can be given beyond its time, length, kind and repetition.
 #[derive(clap::Args, Debug, Clone, Default)]
 pub(crate) struct BlockExtras {
@@ -1653,6 +1732,29 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
                 profile.delete_label(asked_about(&asked, ActionKind::Delete, name))?
             }
         }),
+        Command::Calendar(command) => match command {
+            CalendarCommand::Add { address } => {
+                let action = lumenna_records::calendars::add();
+                let text = address.clone().map_or_else(|| typed_for(&action, false), Ok)?;
+                Response::new(profile.act_online_now(action, Answer::Text { text })?)
+            }
+            CalendarCommand::List => Response::new(profile.list_calendars()?),
+            CalendarCommand::Events { name } => Response::new(profile.list_calendar(name)?),
+            CalendarCommand::Update { name } => Response::new(profile.update_calendar_now(name)?),
+            CalendarCommand::Rename { name, to } => Response::new(profile.rename_calendar(name, to)?),
+            CalendarCommand::Colour { name, colour } => Response::new(profile.recolour_calendar(name, colour_given(colour))?),
+            CalendarCommand::Sets { name, sets } => Response::new(profile.put_calendar_in_sets(name, sets)?),
+            CalendarCommand::Hide { name } => Response::new(profile.hide_calendar(name, true)?),
+            CalendarCommand::Show { name } => Response::new(profile.hide_calendar(name, false)?),
+            CalendarCommand::ShowOnly { set } => Response::new(profile.show_calendars(set.as_deref())?),
+            CalendarCommand::Rm { name, yes } => {
+                let asked = profile.actions_of(Subject::Calendar, name)?;
+                if !confirmed(&asked, ActionKind::Delete, *yes, false)? {
+                    return Ok(Response::unchanged("nothing was removed"));
+                }
+                Response::new(profile.remove_calendar(asked_about(&asked, ActionKind::Delete, name))?)
+            }
+        },
         Command::Filter(command) => match command {
             FilterCommand::Add { name, query } => {
                 Response::new(profile.add_filter(name, &query.join(" "))?)
@@ -1915,7 +2017,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
             AccountCommand::List => Response::new(profile.account_list()?),
             AccountCommand::Add { service } => {
                 let action = profile.importing_from(service)?;
-                let text = secret_for(&action)?;
+                let text = typed_for(&action, true)?;
                 Response::new(profile.act_online_now(action, Answer::Text { text })?)
             }
             AccountCommand::Import { account } => Response::new(profile.act_online_now(profile.importing_again(account)?, Answer::Yes)?),
@@ -2189,6 +2291,7 @@ fn listing_of(outcome: &Outcome) -> Option<(Vec<String>, Listed)> {
         | Outcome::Task(_)
         | Outcome::Block(_)
         | Outcome::Filters(_)
+        | Outcome::Calendars(_)
         | Outcome::Templates(_)
         | Outcome::Settings(_)
         | Outcome::Timer(_)
@@ -2247,11 +2350,14 @@ fn confirmed(actions: &[lumenna_host::Action], kind: ActionKind, yes: bool, stri
 
 /// What answers `action`, which asks for something secret: typed at the terminal without showing, or
 /// the first line of standard input. Never an argument, which other programs can read.
-fn secret_for(action: &lumenna_host::Action) -> Result<String> {
+fn typed_for(action: &lumenna_host::Action, secret: bool) -> Result<String> {
     use std::io::IsTerminal;
     let lumenna_host::Question::Text { label, hint, .. } = &action.question else { return Ok(String::new()) };
     if std::io::stdin().is_terminal() {
-        return Ok(rpassword::prompt_password(format!("{hint} {label}: "))?);
+        if secret {
+            return Ok(rpassword::prompt_password(format!("{hint} {label}: "))?);
+        }
+        eprint!("{hint} {label}: ");
     }
     let mut line = String::new();
     std::io::stdin().read_line(&mut line)?;

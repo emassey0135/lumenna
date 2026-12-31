@@ -128,9 +128,11 @@ fn block_parts(
     if block.changed_for_this_day {
         parts.push("changed for this day".to_owned());
     }
-    if let Some(zone) = &block.timezone {
+    // Only where its clock is not the one here: a calendar says a zone of every event.
+    if let Some(zone) = block.timezone.as_ref().filter(|_| block.own_start.is_some()) {
         parts.push(format!("held to {zone} time"));
     }
+    parts.extend(block.calendar.as_ref().map(|calendar| format!("from {calendar}")));
     if let Some(hours) = block.hours.as_deref().and_then(|h| h.parse().ok()) {
         parts.push(crate::energy::hours_phrase(hours).to_owned());
     }
@@ -808,7 +810,7 @@ pub fn none_value() -> String {
 }
 
 /// What a place is, as the heading over its own actions says it: "Project", "Label", "Saved
-/// Filter"; none for a place of the app's own.
+/// Filter", "Calendar"; none for a place of the app's own.
 #[must_use]
 pub fn place_heading(place: &crate::places::Place, sentence: bool) -> Option<String> {
     use crate::places::Place;
@@ -816,6 +818,7 @@ pub fn place_heading(place: &crate::places::Place, sentence: bool) -> Option<Str
         Place::Project { .. } => "Project",
         Place::Label { .. } => "Label",
         Place::Filter { .. } => "Saved Filter",
+        Place::Calendar { .. } => "Calendar",
         _ => return None,
     };
     Some(cased(heading, sentence))

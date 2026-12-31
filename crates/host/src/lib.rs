@@ -37,6 +37,7 @@ mod assist;
 pub mod day;
 mod durability;
 mod energy;
+mod calendars;
 mod events;
 mod fields_ops;
 #[cfg(feature = "link")]
@@ -377,5 +378,7 @@ pub fn repaired(store: &mut Store) -> Snapshot {
     // Merge can produce cycles and dangling references that no single device ever
     // wrote. Repairing on read means every query can assume a tree.
     snapshot.repair();
+    // One hidden is as good as not there, for every listing, plan, reminder and glance.
+    lumenna_core::calendars::leave_out_hidden(&mut snapshot);
     snapshot
 }

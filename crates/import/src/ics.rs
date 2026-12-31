@@ -173,10 +173,10 @@ pub(crate) fn is_calendar(text: &str) -> bool {
 
 /// One line of the file: what it names, what is said of that, and its value as written.
 #[derive(Debug, Clone)]
-struct Line {
+pub(crate) struct Line {
     name: String,
     params: Vec<(String, String)>,
-    value: String,
+    pub(crate) value: String,
 }
 
 impl Line {
@@ -233,16 +233,16 @@ impl Line {
 
 /// What stands between a `BEGIN` and its `END`.
 #[derive(Debug, Clone, Default)]
-struct Part {
-    kind: String,
+pub(crate) struct Part {
+    pub(crate) kind: String,
     lines: Vec<Line>,
-    parts: Vec<Part>,
+    pub(crate) parts: Vec<Part>,
 }
 
 impl Part {
     /// The calendar `text` holds, or several one after another, as one part of parts. One never ended
     /// ends with the file.
-    fn read(text: &str) -> Self {
+    pub(crate) fn read(text: &str) -> Self {
         // Folded lines are one line: what follows begins with a space.
         let text = text.replace("\r\n", "\n").replace('\r', "\n").replace("\n ", "").replace("\n\t", "");
         let mut open = vec![Self::default()];
@@ -264,7 +264,7 @@ impl Part {
         open.remove(0)
     }
 
-    fn line(&self, name: &str) -> Option<&Line> {
+    pub(crate) fn line(&self, name: &str) -> Option<&Line> {
         self.lines.iter().find(|line| line.name == name)
     }
 
@@ -272,21 +272,21 @@ impl Part {
         self.lines.iter().filter(move |line| line.name == name)
     }
 
-    fn text(&self, name: &str) -> String {
+    pub(crate) fn text(&self, name: &str) -> String {
         self.line(name).map(Line::text).unwrap_or_default()
     }
 }
 
 /// When something is, as written.
 #[derive(Debug, Clone, PartialEq)]
-enum At {
+pub(crate) enum At {
     Day(Date),
     Time(DateTime, Zone),
 }
 
 /// The clock a time is by.
 #[derive(Debug, Clone, PartialEq)]
-enum Zone {
+pub(crate) enum Zone {
     /// Whatever the person's is.
     Floating,
     /// Greenwich's: a moment, whose place is not said.
@@ -295,7 +295,12 @@ enum Zone {
 }
 
 impl At {
-    fn date(&self) -> Date {
+    /// Whether it is a moment, the same wherever the person is.
+    pub(crate) fn has_place(&self) -> bool {
+        matches!(self, Self::Time(_, Zone::Utc | Zone::Named(..)))
+    }
+
+    pub(crate) fn date(&self) -> Date {
         match self {
             Self::Day(date) => *date,
             Self::Time(at, _) => at.date(),
@@ -303,7 +308,7 @@ impl At {
     }
 
     /// By the clock of `zone`, or as it is written where either floats.
-    fn by(&self, zone: Option<&TimeZone>) -> DateTime {
+    pub(crate) fn by(&self, zone: Option<&TimeZone>) -> DateTime {
         match self {
             Self::Day(date) => date.at(0, 0, 0, 0),
             Self::Time(at, own) => {
@@ -320,7 +325,7 @@ impl At {
 }
 
 /// The zones a file explains, and what each name it uses turned out to be.
-struct Zones<'a> {
+pub(crate) struct Zones<'a> {
     explained: BTreeMap<String, &'a Part>,
     clock: &'a Clock,
 }
@@ -444,7 +449,12 @@ fn at(value: &str, zone: &Zone) -> Option<At> {
 
 /// Reads a calendar.
 pub(crate) fn read(text: &str, clock: &Clock) -> Result<Events, Refusal> {
-    let file = Part::read(text);
+    read_but(&Part::read(text), clock, |_, _| Ok(false))
+}
+
+/// Reads a calendar, but for each part of it that `other` takes, and says it took, as something else than
+/// an event.
+pub(crate) fn read_but(file: &Part, clock: &Clock, mut other: impl FnMut(&Reader, &Part) -> Result<bool, Refusal>) -> Result<Events, Refusal> {
     let mut events = Events::default();
     for calendar in file.parts.iter().filter(|part| part.kind == "VCALENDAR") {
         let explained = calendar.parts.iter().filter(|part| part.kind == "VTIMEZONE").map(|part| (part.text("TZID"), part)).collect();
@@ -458,6 +468,9 @@ pub(crate) fn read(text: &str, clock: &Clock) -> Result<Events, Refusal> {
         let mut named: Vec<(String, Vec<&Part>)> = Vec::new();
         let mut places: HashMap<String, usize> = HashMap::new();
         for part in &calendar.parts {
+            if part.kind != "VTIMEZONE" && other(&reader, part)? {
+                continue;
+            }
             match part.kind.as_str() {
                 "VEVENT" if answers => events.odd(EventOdd::Answer),
                 "VEVENT" => {
@@ -511,16 +524,16 @@ fn is_off(part: &Part) -> bool {
     part.text("STATUS").eq_ignore_ascii_case("CANCELLED")
 }
 
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     zones: Zones<'a>,
-    clock: &'a Clock,
+    pub(crate) clock: &'a Clock,
     /// Whether Lumenna wrote the file, whose blocks' kinds are then said.
     ours: bool,
 }
 
 impl Reader<'_> {
     /// What `line` says of when, and whether its zone is one nobody knows.
-    fn at(&self, line: &Line) -> Option<(At, bool)> {
+    pub(crate) fn at(&self, line: &Line) -> Option<(At, bool)> {
         self.each(line).next()
     }
 
@@ -730,8 +743,13 @@ fn whole_days(days: i64) -> u32 {
 }
 
 fn title(part: &Part) -> String {
-    let title = part.text("SUMMARY").split_whitespace().collect::<Vec<_>>().join(" ");
+    let title = summary(part);
     if title.is_empty() { "Event with no name".to_owned() } else { title }
+}
+
+/// What it is called, on one line.
+pub(crate) fn summary(part: &Part) -> String {
+    part.text("SUMMARY").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The link that joins it: where a calendar says one, else where the place is one, else its own page.

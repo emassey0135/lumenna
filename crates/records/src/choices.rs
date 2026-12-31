@@ -127,6 +127,7 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
             Subject::Project => resolve::project(snapshot, &action.target)?.color.clone(),
             Subject::Label => resolve::label(snapshot, &action.target)?.color.clone(),
             Subject::Filter => resolve::filter(snapshot, &action.target)?.color.clone(),
+            Subject::Calendar => resolve::calendar(snapshot, &action.target)?.color.clone(),
             _ => None,
         };
         let choices = crate::colours::colour_choices(current.as_deref());
@@ -135,6 +136,9 @@ pub fn offered(snapshot: &Snapshot, action: &Action, now: &ZonedDateTime) -> Res
     if (action.subject, action.kind) == (Subject::Project, K::Fields) {
         let choices = crate::custom::choices(snapshot, &resolve::project(snapshot, &action.target)?.custom);
         return Ok(Choices { announcement: crate::words::count_line(choices.len(), "choice"), notices: Vec::new(), choices });
+    }
+    if (action.subject, action.kind) == (Subject::Calendar, K::ShowOnly) {
+        return Ok(crate::calendars::set_choices(snapshot));
     }
     if (action.subject, action.kind) == (Subject::Account, K::HandOver) {
         return Ok(crate::accounts::takers(snapshot, action));

@@ -104,7 +104,7 @@ $types = @{
     replan_changes    = '[psobject[]]'
     day_plan_sittings = '[psobject[]]'
 }
-$completers = @{ line = 'line'; query = 'filter'; project = 'project'; labels = 'label' }
+$completers = @{ line = 'line'; query = 'filter'; project = 'project'; labels = 'label'; calendar = 'calendar' }
 $identifiers = @('task', 'sitting', 'choice', 'block', 'series', 'reminder')
 
 function Get-Impact($op) {

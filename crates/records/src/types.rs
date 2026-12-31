@@ -156,6 +156,9 @@ pub struct Affected {
     /// Templates.
     #[serde(default, skip_serializing_if = "none")]
     pub templates: Vec<String>,
+    /// Calendars followed.
+    #[serde(default, skip_serializing_if = "none")]
+    pub calendars: Vec<String>,
     /// Saved filters.
     #[serde(default, skip_serializing_if = "none")]
     pub filters: Vec<String>,
@@ -203,6 +206,9 @@ impl Affected {
                 CoreChange::Template(t) => {
                     push(&mut affected.templates, t.before.as_ref().map(|x| x.id), t.after.as_ref().map(|x| x.id));
                 }
+                CoreChange::Calendar(t) => {
+                    push(&mut affected.calendars, t.before.as_ref().map(|x| x.id), t.after.as_ref().map(|x| x.id));
+                }
                 CoreChange::Series(t) => {
                     push(&mut affected.blocks, t.before.as_ref().map(|x| x.id), t.after.as_ref().map(|x| x.id));
                 }
@@ -236,6 +242,7 @@ impl Affected {
             && self.labels.is_empty()
             && self.sections.is_empty()
             && self.templates.is_empty()
+            && self.calendars.is_empty()
             && self.filters.is_empty()
             && self.blocks.is_empty()
             && self.assignments.is_empty()
@@ -897,6 +904,9 @@ pub struct PlanBlock {
     /// That colour, to draw beside its title.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swatch: Option<Swatch>,
+    /// The calendar it is from, by name, where there is another it could be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calendar: Option<String>,
     /// Its emoji, to draw beside its title and never to say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub emoji: Option<String>,

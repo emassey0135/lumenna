@@ -23,7 +23,7 @@ use automerge::{ActorId, AutoCommit, ChangeHash, ObjId, ObjType, ROOT, ReadDoc, 
 use jiff::civil;
 use lumenna_core::model::SCHEMA_VERSION;
 use lumenna_core::model::{
-    BlockAssignment, BlockException, BlockSeries, Device, Label, Project, Reminder, ReminderAck,
+    BlockAssignment, BlockException, BlockSeries, Calendar, Device, Label, Project, Reminder, ReminderAck,
     SavedFilter, Section, Settings, Task, TaskCompletion, Template,
 };
 use lumenna_core::edit::{Change, Edit, Transition};
@@ -79,59 +79,37 @@ fn core_schema_change() -> &'static (ChangeHash, Vec<u8>) {
     })
 }
 
-/// The root map in `core` that holds every project's sections.
-pub(crate) const SECTIONS: &str = "sections";
-
-/// `core`'s third change, and its hash: the `sections` map, made on top of the second. See
-/// [`Doc::ensure_schema`].
+/// The root maps in `core` that came after its genesis, whose collections are fixed, in the order they
+/// came: every project's sections, every template, every calendar followed.
 ///
-/// **Frozen**, as the second is: sections came after the genesis, whose collections are fixed,
-/// so their map is a change of its own that every device makes byte for byte alike, rather
-/// than one each device would make on its first section and merge would choose between.
-fn core_sections_change() -> &'static (ChangeHash, Vec<u8>) {
-    static CHANGE: std::sync::OnceLock<(ChangeHash, Vec<u8>)> = std::sync::OnceLock::new();
-    CHANGE.get_or_init(|| {
-        let mut doc = Doc::new(DocId::Core).doc;
-        doc.load_incremental(&core_schema_change().1).expect("the second change follows the genesis");
-        let before = doc.get_heads();
-        doc.set_actor(ActorId::from(GENESIS_ACTOR));
-        doc.put_object(ROOT, SECTIONS, ObjType::Map).expect("the root accepts a map");
-        doc.commit_with(CommitOptions::default().with_time(0).with_message("sections"));
-        let change = doc
-            .get_changes(&before)
-            .into_iter()
-            .next()
-            .expect("the change just committed");
-        (change.hash(), change.raw_bytes().to_vec())
-    })
-}
-
-/// The root map in `core` that holds every template.
+/// Each is made by a change of its own on top of the one before ([`core_later_changes`]). **Frozen**:
+/// a new one goes at the end, and none is ever moved or renamed.
+const LATER: [&str; 3] = [SECTIONS, TEMPLATES, CALENDARS];
+pub(crate) const SECTIONS: &str = "sections";
 pub(crate) const TEMPLATES: &str = "templates";
+pub(crate) const CALENDARS: &str = "calendars";
 
-/// `core`'s fourth change, and its hash: the `templates` map, made on top of the third as that is
-/// on the second. **Frozen**, as each of them is. See [`Doc::ensure_schema`].
-fn core_templates_change() -> &'static (ChangeHash, Vec<u8>) {
-    static CHANGE: std::sync::OnceLock<(ChangeHash, Vec<u8>)> = std::sync::OnceLock::new();
-    CHANGE.get_or_init(|| {
+/// `core`'s changes after its second, each with its hash: one for each of [`LATER`], which every device
+/// makes byte for byte alike, rather than one each device would make on its first section and merge
+/// would choose between. See [`Doc::ensure_schema`].
+fn core_later_changes() -> &'static [(ChangeHash, Vec<u8>)] {
+    static CHANGES: std::sync::OnceLock<Vec<(ChangeHash, Vec<u8>)>> = std::sync::OnceLock::new();
+    CHANGES.get_or_init(|| {
         let mut doc = Doc::new(DocId::Core).doc;
         doc.load_incremental(&core_schema_change().1).expect("the second change follows the genesis");
-        doc.load_incremental(&core_sections_change().1).expect("the third change follows the second");
-        let before = doc.get_heads();
         doc.set_actor(ActorId::from(GENESIS_ACTOR));
-        doc.put_object(ROOT, TEMPLATES, ObjType::Map).expect("the root accepts a map");
-        doc.commit_with(CommitOptions::default().with_time(0).with_message("templates"));
-        let change = doc
-            .get_changes(&before)
-            .into_iter()
-            .next()
-            .expect("the change just committed");
-        (change.hash(), change.raw_bytes().to_vec())
+        LATER
+            .iter()
+            .map(|name| {
+                let before = doc.get_heads();
+                doc.put_object(ROOT, *name, ObjType::Map).expect("the root accepts a map");
+                doc.commit_with(CommitOptions::default().with_time(0).with_message(*name));
+                let change = doc.get_changes(&before).into_iter().next().expect("the change just committed");
+                (change.hash(), change.raw_bytes().to_vec())
+            })
+            .collect()
     })
 }
-
-/// The root collections of `core` that came after its genesis, each by a frozen change of its own.
-const LATER: [&str; 2] = [SECTIONS, TEMPLATES];
 
 /// Which document this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -296,9 +274,7 @@ impl Doc {
     }
 
     /// Brings in `core`'s deterministic changes after the genesis, where they are not already
-    /// here: the second, then the third ([`core_sections_change`]), which makes the
-    /// **`sections`** map on top of it, then the fourth ([`core_templates_change`]), the
-    /// **`templates`** map.
+    /// here: the second, then one for each map that came later ([`core_later_changes`]).
     ///
     /// The genesis creates the root collections; this one creates the two things that have
     /// to exist exactly once in every store and so must never be created by a device on its
@@ -318,7 +294,7 @@ impl Doc {
             return Ok(false);
         }
         let mut applied = false;
-        for (hash, bytes) in [core_schema_change(), core_sections_change(), core_templates_change()] {
+        for (hash, bytes) in std::iter::once(core_schema_change()).chain(core_later_changes()) {
             if self.doc.get_change_meta_by_hash(hash).is_none() {
                 self.doc.load_incremental(bytes)?;
                 applied = true;
@@ -884,6 +860,7 @@ impl Doc {
                 self.rehydrate::<Section>(&touched, &mut part.sections, s);
                 self.rehydrate::<SavedFilter>(&touched, &mut part.saved_filters, s);
                 self.rehydrate::<Template>(&touched, &mut part.templates, s);
+                self.rehydrate::<Calendar>(&touched, &mut part.calendars, s);
                 self.rehydrate::<Reminder>(&touched, &mut part.reminders, s);
                 self.rehydrate::<ReminderAck>(&touched, &mut part.acks, s);
                 if touched.contains_key("settings") {
@@ -1147,6 +1124,7 @@ impl Doc {
                 sections: self.hydrate::<Section>(s),
                 saved_filters: self.hydrate::<SavedFilter>(s),
                 templates: self.hydrate::<Template>(s),
+                calendars: self.hydrate::<Calendar>(s),
                 reminders: self.hydrate::<Reminder>(s),
                 acks: self.hydrate::<ReminderAck>(s),
                 settings: self.settings(),
@@ -1175,6 +1153,7 @@ struct KeptRef<'a> {
     sections: Vec<&'a Section>,
     saved_filters: Vec<&'a SavedFilter>,
     templates: Vec<&'a Template>,
+    calendars: Vec<&'a Calendar>,
     reminders: Vec<&'a Reminder>,
     acks: Vec<&'a ReminderAck>,
     settings: &'a lumenna_core::model::Settings,
@@ -1195,6 +1174,8 @@ struct Kept {
     saved_filters: Vec<SavedFilter>,
     #[serde(default)]
     templates: Vec<Template>,
+    #[serde(default)]
+    calendars: Vec<Calendar>,
     reminders: Vec<Reminder>,
     acks: Vec<ReminderAck>,
     settings: lumenna_core::model::Settings,
@@ -1214,6 +1195,7 @@ pub(crate) fn encode_part(part: &Snapshot) -> Vec<u8> {
         sections: part.sections.values().collect(),
         saved_filters: part.saved_filters.values().collect(),
         templates: part.templates.values().collect(),
+        calendars: part.calendars.values().collect(),
         reminders: part.reminders.values().collect(),
         acks: part.acks.values().collect(),
         settings: &part.settings,
@@ -1239,6 +1221,7 @@ pub(crate) fn decode_part(bytes: &[u8]) -> Option<Snapshot> {
         sections: keyed(kept.sections),
         saved_filters: keyed(kept.saved_filters),
         templates: keyed(kept.templates),
+        calendars: keyed(kept.calendars),
         reminders: keyed(kept.reminders),
         acks: keyed(kept.acks),
         settings: kept.settings,
@@ -1261,6 +1244,7 @@ pub(crate) fn absorb(snapshot: &mut Snapshot, id: DocId, part: &Snapshot) {
             snapshot.sections.clone_from(&part.sections);
             snapshot.saved_filters.clone_from(&part.saved_filters);
             snapshot.templates.clone_from(&part.templates);
+            snapshot.calendars.clone_from(&part.calendars);
             snapshot.reminders.clone_from(&part.reminders);
             snapshot.acks.clone_from(&part.acks);
             snapshot.settings.clone_from(&part.settings);
@@ -1330,7 +1314,7 @@ macro_rules! core_methods {
     };
 }
 
-use lumenna_core::id::{CompletionId, FilterId, LabelId, ReminderId, SectionId, TaskId, TemplateId};
+use lumenna_core::id::{CalendarId, CompletionId, FilterId, LabelId, ReminderId, SectionId, TaskId, TemplateId};
 
 core_methods! {
     put_task, purge_task, Task, TaskId, "a task";
@@ -1340,6 +1324,7 @@ core_methods! {
     put_section, purge_section, Section, SectionId, "a section";
     put_filter, purge_filter, SavedFilter, FilterId, "a saved filter";
     put_template, purge_template, Template, TemplateId, "a template";
+    put_calendar, purge_calendar, Calendar, CalendarId, "a calendar";
     put_reminder, purge_reminder, Reminder, ReminderId, "a reminder";
 }
 
@@ -1608,6 +1593,11 @@ impl Documents {
             Change::Template(t) => match (&t.before, &t.after) {
                 (before, Some(after)) => self.put_template(after, before.as_ref()),
                 (Some(before), None) => self.purge_template(&before.id),
+                (None, None) => Ok(()),
+            },
+            Change::Calendar(t) => match (&t.before, &t.after) {
+                (before, Some(after)) => self.put_calendar(after, before.as_ref()),
+                (Some(before), None) => self.purge_calendar(&before.id),
                 (None, None) => Ok(()),
             },
             Change::Reminder(t) => match (&t.before, &t.after) {
@@ -2477,6 +2467,7 @@ fn removes(change: &Change) -> Option<(DocId, &'static str, String)> {
         Change::Section(t) => at(|_| DocId::Core, t),
         Change::Filter(t) => at(|_| DocId::Core, t),
         Change::Template(t) => at(|_| DocId::Core, t),
+        Change::Calendar(t) => at(|_| DocId::Core, t),
         Change::Reminder(t) => at(|_| DocId::Core, t),
         Change::Series(t) => at(|series| DocId::Blocks(series.start_date.year()), t),
         Change::Assignment { year, transition } => at(|_| DocId::Blocks(*year), transition),
@@ -2867,6 +2858,23 @@ impl Raw {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_changes_every_store_begins_with_are_the_bytes_they_always_were() {
+    // One written otherwise is another change to every store there is, whose map merge would then
+    // choose between. A map added to `LATER` adds a line here, and changes none.
+    let made: Vec<String> = std::iter::once(core_schema_change()).chain(core_later_changes()).map(|(hash, _)| hash.to_string()).collect();
+    assert_eq!(
+        made,
+        [
+            "795f6fcf544da422ca1381c81aad7d46373de515fdcbecea496d80fa2915edea",
+            "a232c6d899835d9ba0e32b7c74e4fdc11286c19e0ff4e0903260882daf541811",
+            "a5e5d145acd72bd32ffed8f1f6950e13bf4b7ced22432d21114df60147601ba3",
+            "2dc4fa70ef6d3a3240b1244461a9b7084dd025d48b14161ccc951c71669bddb3",
+        ]
+    );
 }
 
 #[cfg(test)]

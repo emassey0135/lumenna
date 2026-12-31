@@ -116,7 +116,8 @@ pub fn plan(snapshot: &Snapshot, day: jiff::civil::Date, now: &ZonedDateTime) ->
             counts_capacity: occurrence.flags.counts_capacity,
             anchored: occurrence.flags.anchored,
             colour: series.and_then(|s| s.color.clone()),
-            swatch: crate::types::Swatch::of(series.and_then(|s| s.color.as_deref())),
+            swatch: crate::types::Swatch::of(series.and_then(|s| crate::calendars::colour_of(snapshot, s)).as_deref()),
+            calendar: series.and_then(|s| crate::calendars::said_of(snapshot, s)),
             emoji: lumenna_core::emoji::shown(series.and_then(|s| s.emoji.as_deref())),
             timezone: series.and_then(|s| s.timezone.as_ref()).map(ToString::to_string),
             hours: lumenna_core::energy::hours_of(snapshot, span.block, zone).map(|h| h.as_str().to_owned()),
@@ -248,7 +249,7 @@ pub fn block_shown(snapshot: &Snapshot, id: &str) -> Result<BlockShown> {
 /// Never; a `Result` as every listing is.
 pub fn blocks(snapshot: &Snapshot, today: jiff::civil::Date) -> Result<Rows> {
     let mut live: Vec<&BlockSeries> =
-        snapshot.series.values().filter(|s| s.deleted_at.is_none()).collect();
+        snapshot.series.values().filter(|s| s.deleted_at.is_none() && lumenna_core::calendars::of(snapshot, s).is_none()).collect();
     live.sort_by_key(|s| (s.start_date, s.start_time, s.id));
     let count = to_u32(live.len());
     let rows: Vec<Row> = live

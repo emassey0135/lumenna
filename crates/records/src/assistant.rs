@@ -135,6 +135,8 @@ pub enum ParameterKind {
     Labels,
     /// A template, by name.
     Template,
+    /// A calendar followed, by name.
+    Calendar,
     /// Fields of the person's own, each its name and what it says, `Client=Acme`, or nothing after
     /// the `=` to take it off.
     Fields,
@@ -197,6 +199,8 @@ pub enum Assisted {
     Plan(Plan),
     /// The saved filters.
     Filters(Filters),
+    /// The calendars followed.
+    Calendars(crate::calendars::Calendars),
     /// The templates.
     Templates(crate::templates::Templates),
     /// The reminders a task or a block has.
@@ -226,6 +230,7 @@ impl Assisted {
             Self::Task(x) => x.announcement(),
             Self::Plan(x) => x.announcement(),
             Self::Filters(x) => x.announcement(),
+            Self::Calendars(x) => x.announcement(),
             Self::Templates(x) => x.announcement(),
             Self::Reminders(x) => x.announcement(),
             Self::Choices(x) => x.announcement(),
@@ -300,6 +305,8 @@ const COPIED_PROJECT: Param = Param("project", "Project", K::Project, true, "A p
 const COPIED_BLOCK: Param = Param("block", "Block", K::Series, true, "A block, by identifier. Give one of a task, a project and a block.");
 const CONFIRM: Param = Param("confirm", "Confirm", K::Flag, true, "True only once the person has said yes to the question this asks without it.");
 
+const CALENDAR: Param = Param("calendar", "Calendar", K::Calendar, false, "The calendar's name, as list_calendars has it.");
+
 const OPERATIONS: &[Op] = &[
     read("list_tasks", "List Tasks", C::Tasks, &["tasks", "to do", "overdue", "due"], &[
         Param("query", "Filter", K::Query, true, "A filter in Lumenna's filter language, such as `overdue`, `today & #Work`, `@calls`, `#Work & /Errands` (a section), `p1`, `energy: low`, `client=Acme` (a field of the person's own), or `search: words`; empty for every open task."),
@@ -321,6 +328,10 @@ const OPERATIONS: &[Op] = &[
     ], "A project's sections, the headings its tasks sit under, in order, each with how many open tasks it holds."),
     read("list_labels", "List Labels", C::Tasks, &["labels", "tags"], &[], "Every label."),
     read("list_filters", "List Saved Filters", C::Tasks, &["filters", "views"], &[], "Every saved filter, with its query."),
+    read("list_calendars", "List Calendars", C::Day, &["calendars", "subscriptions", "feeds"], &[],
+        "Every calendar the person follows, each with whether it is shown, the sets it is in and when it was last read."),
+    read("list_calendar_events", "List a Calendar's Events", C::Day, &["calendar", "events", "meetings", "assignments"], &[CALENDAR],
+        "What is coming in a calendar the person follows, soonest first: each event at the next day it happens, and the tasks it gave that are not done."),
     read("list_templates", "List Templates", C::Tasks, &["templates", "checklist", "routine"], &[], "Every template, each with whether it makes a task, a project or a block."),
     read("list_reminders", "List Reminders", C::Tasks, &["reminders", "alerts", "notifications"], &[REMINDED_TASK, REMINDED_BLOCK],
         "The reminders a task or a block has, each with when it goes off and where: its own (`own`), or the defaults it takes from settings while it has none. With neither given, every reminder set on a task or a block itself."),
@@ -400,6 +411,13 @@ const OPERATIONS: &[Op] = &[
     write("delete_template", "Delete a Template", C::Tasks, &["template", "delete", "remove"], &[
         Param("template", "Template", K::Template, false, "The template's name, as list_templates has it."),
     ], "Deletes a template. What was made from it stays.").destructive(),
+    write("show_calendar", "Show or Hide a Calendar", C::Day, &["calendar", "hide", "show"], &[
+        CALENDAR,
+        Param("shown", "Shown", K::Flag, false, "True to show its events, false to leave them out of the day, the plans and the reminders."),
+    ], "Shows a calendar's events, or hides them everywhere, on every device. It is followed either way.").idempotent(),
+    write("show_calendars", "Show a Set of Calendars", C::Day, &["calendars", "set", "only", "focus"], &[
+        Param("set", "Set", K::Text, true, "The set's name, as list_calendars has it. Left out, every calendar is shown."),
+    ], "Shows the calendars of one set and hides the rest, or shows every calendar.").idempotent(),
     write("add_section", "Add a Section", C::Tasks, &["section", "heading", "new"], &[
         Param("project", "Project", K::Project, false, "The project, by name."),
         Param("name", "Name", K::Text, false, "The section's name."),

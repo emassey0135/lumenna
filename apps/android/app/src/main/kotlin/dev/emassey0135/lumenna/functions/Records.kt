@@ -244,6 +244,36 @@ data class SavedFilter(
     val query: String,
 )
 
+/** The calendars the person follows. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class FollowedCalendars(
+    /** What was listed, in one sentence, to say to the person. */
+    val announcement: String,
+    /** Anything else to say. */
+    val notices: List<String>,
+    /** The calendars, by name. */
+    val calendars: List<FollowedCalendar>,
+    /** What to say when there are none. */
+    val empty: String,
+)
+
+/** A calendar the person follows. */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class FollowedCalendar(
+    /** Its identifier. */
+    val id: String,
+    /** Its name. */
+    val name: String,
+    /** How many events it has, or that it is hidden, and its sets, in words. */
+    val detail: String,
+    /** Whether its events are left out of everything. */
+    val hidden: Boolean,
+    /** The sets it is in, by name. */
+    val sets: List<String>,
+    /** When this device last read it, in words. */
+    val read: String?,
+)
+
 /** The templates. */
 @AppFunctionSerializable(isDescribedByKDoc = true)
 data class SavedTemplates(

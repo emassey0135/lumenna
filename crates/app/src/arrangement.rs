@@ -226,6 +226,7 @@ mod tests {
             entry(SidebarKind::Place(Place::Project { id: "Website".to_owned(), name: "Website".to_owned() }), "Website", 2),
             entry(SidebarKind::Group(SidebarGroup::Labels), "Labels", 0),
             entry(SidebarKind::Group(SidebarGroup::Filters), "Saved Filters", 0),
+            entry(SidebarKind::Group(SidebarGroup::Calendars), "Calendars", 0),
             SidebarEntry::new(SidebarKind::Place(Place::Blocks), "Blocks", "2 blocks", 0, Vec::new()),
             entry(SidebarKind::Place(Place::History), "History", 0),
             entry(SidebarKind::Place(Place::Trash), "Trash", 0),
@@ -238,7 +239,7 @@ mod tests {
         let tabs: Vec<&str> = arranged.tabs.iter().map(|tab| tab.title.as_str()).collect();
         assert_eq!(tabs, ["Today", "Tasks", "Browse", "Settings"]);
         let browse: Vec<&str> = arranged.browse.iter().map(|row| row.text.as_str()).collect();
-        assert_eq!(browse, ["Projects, 2 projects", "Labels, no labels", "Saved Filters, no filters", "Blocks, 2 blocks", "History", "Trash"]);
+        assert_eq!(browse, ["Projects, 2 projects", "Labels, no labels", "Saved Filters, no filters", "Calendars, no calendars", "Blocks, 2 blocks", "History", "Trash"]);
     }
 
     #[test]

@@ -68,6 +68,7 @@ impl Lumenna {
                 Subject::Label => crate::actions::label(&snapshot, resolve::label(&snapshot, target)?),
                 Subject::Section => crate::actions::section(&snapshot, resolve::section(&snapshot, target, None)?),
                 Subject::Filter => crate::actions::filter(&snapshot, resolve::filter(&snapshot, target)?),
+                Subject::Calendar => lumenna_records::calendars::actions(resolve::calendar(&snapshot, target)?),
                 Subject::Template => crate::actions::template(resolve::template(&snapshot, target)?),
                 // One day of a block as that day has it.
                 Subject::Block if target.contains('@') => {
@@ -237,7 +238,7 @@ impl Lumenna {
             (S::Label, K::Rename) => self.rename_label(target, &answer_text(&answer)?),
             (S::Label, K::New) => self.add_label(&answer_text(&answer)?),
             (S::Label, K::MergeInto) => self.merge_labels(target, &answer_pick(&answer)?.0),
-            (S::Label | S::Project | S::Filter, K::Colour) => {
+            (S::Label | S::Project | S::Filter | S::Calendar, K::Colour) => {
                 // A pick of the palette's colours; a line naming one, from a client that asks so.
                 let colour = match &answer {
                     Answer::Picked { id, .. } => id.clone(),
@@ -247,6 +248,7 @@ impl Lumenna {
                 match action.subject {
                     S::Project => self.recolour_project(target, colour),
                     S::Filter => self.recolour_filter(target, colour),
+                    S::Calendar => self.recolour_calendar(target, colour),
                     _ => self.recolour_label(target, colour),
                 }
             }
@@ -272,6 +274,17 @@ impl Lumenna {
             (S::Filter, K::MoveUp) => self.reorder_filter(target, Direction::Up),
             (S::Filter, K::MoveDown) => self.reorder_filter(target, Direction::Down),
             (S::Filter, K::Delete) => self.delete_filter(target),
+            (S::Calendar, K::Rename) => self.rename_calendar(target, &answer_text(&answer)?),
+            (S::Calendar, K::Sets) => self.put_calendar_in_sets(target, &answer_text(&answer)?),
+            (S::Calendar, K::Hide) => self.hide_calendar(target, true),
+            // The heading's shows every one.
+            (S::Calendar, K::Show) if target.is_empty() => self.show_calendars(None),
+            (S::Calendar, K::Show) => self.hide_calendar(target, false),
+            (S::Calendar, K::ShowOnly) => {
+                let picked = answer_pick(&answer)?.0;
+                self.show_calendars(lumenna_records::calendars::set_chosen(&picked))
+            }
+            (S::Calendar, K::Delete) => self.remove_calendar(target),
             (S::Reminder, K::New) => self.add_reminder_saying(target.to_owned(), answer_text(&answer)?),
             (S::Reminder, K::Delete) => self.remove_reminder(target.to_owned()),
             #[cfg(feature = "link")]

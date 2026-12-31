@@ -17,12 +17,12 @@ use jiff::{Timestamp, ZonedDateTime, civil};
 use lumenna_core::copy::Contents;
 use lumenna_core::custom::{self, CustomFields};
 use lumenna_core::id::{
-    AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
+    AssignmentId, CalendarId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
     TaskId, TemplateId,
 };
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef,
-    BlockSeries, Delivery, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
+    BlockSeries, Calendar, Delivery, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label, Priority,
     Project, Recurrence, Reminder, ReminderAnchor, ReminderTarget, SavedFilter, Section, Settings, Task,
     TaskCompletion, Template, TemplateAbout, TemplateKind, Trigger, TzName, Verbosity,
 };
@@ -59,6 +59,8 @@ struct File {
     filters: Vec<FilterOut>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     templates: Vec<TemplateOut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    calendars: Vec<CalendarOut>,
     #[serde(default)]
     tasks: Vec<TaskOut>,
     #[serde(default)]
@@ -93,6 +95,8 @@ pub struct Imported {
     pub filters: Vec<SavedFilter>,
     /// Templates.
     pub templates: Vec<Template>,
+    /// Calendars followed.
+    pub calendars: Vec<Calendar>,
     /// Tasks.
     pub tasks: Vec<Task>,
     /// Completions.
@@ -119,6 +123,7 @@ impl Imported {
             + self.sections.len()
             + self.filters.len()
             + self.templates.len()
+            + self.calendars.len()
             + self.tasks.len()
             + self.completions.len()
             + self.series.len()
@@ -202,6 +207,13 @@ fn file_of(snapshot: &Snapshot, now: Timestamp, docs: Option<&Documents>) -> Fil
             .filter(|t| t.deleted_at.is_none())
             .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
             .map(TemplateOut::from)
+            .collect(),
+        calendars: snapshot
+            .calendars
+            .values()
+            .filter(|c| c.deleted_at.is_none())
+            .inspect(|record| beside(docs, &mut unknown, DocId::Core, *record))
+            .map(CalendarOut::from)
             .collect(),
         // A task in the trash is not exported, so nothing exported names it: a subtask whose
         // parent was trashed (one device trashing it while another added the subtask) is
@@ -290,6 +302,7 @@ pub fn parse_json(text: &str) -> Result<Imported> {
         sections: collect(file.sections, SectionOut::into_model)?,
         filters: collect(file.filters, FilterOut::into_model)?,
         templates: collect(file.templates, TemplateOut::into_model)?,
+        calendars: collect(file.calendars, CalendarOut::into_model)?,
         tasks: collect(file.tasks, TaskOut::into_model)?,
         completions: collect(file.completions, CompletionOut::into_model)?,
         series: collect(file.blocks, BlockOut::into_model)?,
@@ -329,6 +342,8 @@ struct ExternalOut {
     provider: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     source: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    also: std::collections::BTreeSet<String>,
     external_id: String,
     read_only: bool,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -343,6 +358,7 @@ impl From<&ExternalRef> for ExternalOut {
         Self {
             provider: e.provider.word().to_owned(),
             source: e.source.clone(),
+            also: e.also.clone(),
             external_id: e.external_id.clone(),
             read_only: e.read_only,
             said: e.said.clone(),
@@ -357,6 +373,7 @@ impl ExternalOut {
         Ok(ExternalRef {
             provider: ExternalProvider::read(Some(&self.provider)),
             source: self.source,
+            also: self.also,
             external_id: self.external_id,
             read_only: self.read_only,
             said: self.said,
@@ -697,6 +714,51 @@ impl FilterOut {
             name: self.name,
             query: self.query,
             color: self.color,
+            deleted_at: None,
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct CalendarOut {
+    id: String,
+    provider: String,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    zone: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    hidden: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sets: Vec<String>,
+}
+
+impl From<&Calendar> for CalendarOut {
+    fn from(c: &Calendar) -> Self {
+        Self {
+            id: c.id.to_string(),
+            provider: c.provider.word().to_owned(),
+            name: c.name.clone(),
+            zone: c.zone.as_ref().map(ToString::to_string),
+            color: c.color.clone(),
+            hidden: c.hidden,
+            sets: c.sets.iter().cloned().collect(),
+        }
+    }
+}
+
+impl CalendarOut {
+    fn into_model(self) -> Result<Calendar> {
+        let record = format!("calendar '{}'", self.name);
+        Ok(Calendar {
+            id: field::<CalendarId>(&record, "identifier", &self.id)?,
+            provider: ExternalProvider::read(Some(&self.provider)),
+            name: self.name,
+            zone: self.zone.map(TzName::new),
+            color: self.color,
+            hidden: self.hidden,
+            sets: self.sets.into_iter().collect(),
             deleted_at: None,
         })
     }

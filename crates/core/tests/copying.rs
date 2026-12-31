@@ -48,6 +48,7 @@ fn from_elsewhere() -> Option<ExternalRef> {
     Some(ExternalRef {
         provider: ExternalProvider::IcsUrl,
         source: "main".to_owned(),
+        also: std::collections::BTreeSet::new(),
         external_id: "41".to_owned(),
         read_only: true,
         said: std::collections::BTreeMap::new(),

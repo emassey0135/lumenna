@@ -12,6 +12,7 @@
 //! What a service says is never put in an error a person or a log is given, and [`Secret`] never
 //! prints what it holds.
 
+mod feeds;
 mod keychain;
 pub mod signin;
 pub(crate) mod uses;

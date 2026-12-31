@@ -115,6 +115,8 @@ pub enum Outcome {
     Block(BlockShown),
     /// Saved filters.
     Filters(Filters),
+    /// The calendars followed.
+    Calendars(lumenna_records::calendars::Calendars),
     /// Templates.
     Templates(Templates),
     /// Settings.
@@ -200,6 +202,7 @@ outcomes!(
     Plan(Plan),
     Block(BlockShown),
     Filters(Filters),
+    Calendars(lumenna_records::calendars::Calendars),
     Templates(Templates),
     Settings(SettingList),
     Timer(Timer),
@@ -235,6 +238,7 @@ impl From<lumenna_records::assistant::Assisted> for Outcome {
             A::Task(x) => Self::Task(x),
             A::Plan(x) => Self::Plan(x),
             A::Filters(x) => Self::Filters(x),
+            A::Calendars(x) => Self::Calendars(x),
             A::Templates(x) => Self::Templates(x),
             A::Reminders(x) => Self::Reminders(x),
             A::Choices(x) => Self::Choices(x),

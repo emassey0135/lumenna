@@ -61,6 +61,7 @@ final class SidebarViewController: AppListViewController {
     @objc func newProject() { runNew(under: .projects) }
     @objc func newLabel() { runNew(under: .labels) }
     @objc func newFilter() { runNew(under: .filters) }
+    @objc func newCalendar() { runNew(under: .calendars) }
 
     private func runNew(under group: LumennaApp.SidebarGroup) {
         let key = LumennaApp.sidebarKey(kind: .group(group))

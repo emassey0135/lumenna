@@ -268,6 +268,13 @@ fn text(response: &Response, clock: Clock) {
                 println!("{}  {}  {}", template.row, template.name, template.detail);
             }
         }
+        Outcome::Calendars(calendars) => {
+            println!("{}", response.announcement());
+            for calendar in &calendars.calendars {
+                let read = calendar.fetched.as_ref().map(|read| format!("  {read}")).unwrap_or_default();
+                println!("{}  {}  {}{read}", calendar.row, calendar.name, calendar.detail);
+            }
+        }
         Outcome::Filters(filters) => {
             println!("{}", response.announcement());
             for filter in &filters.filters {

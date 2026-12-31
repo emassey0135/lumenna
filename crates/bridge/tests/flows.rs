@@ -1128,6 +1128,61 @@ fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_i
     assert!(app.view().asking.is_none());
 }
 
+/// A calendar called Work, published at an address of this machine, with an event tomorrow; read once.
+fn published() -> String {
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let at = format!("http://{}/work.ics", server.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        let mut read = Vec::new();
+        while !read.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            read.push(byte[0]);
+        }
+        let day = jiff::ZonedDateTime::now().tomorrow().unwrap().strftime("%Y%m%d");
+        let body = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Work\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:{day}T090000\r\nDTEND:{day}T093000\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    });
+    at
+}
+
+#[test]
+fn a_calendar_is_followed_by_its_address_opened_as_a_place_and_hidden_from_its_row() {
+    let mut app = App::new();
+    app.send(Event::Open(Place::Tasks));
+    app.network();
+    app.send(Event::Key("new-calendar".to_owned()));
+    let asking = app.view().asking.expect("it asks for the address");
+    let Question::Text { label, yes, .. } = &asking.question else { panic!("{:?}", asking.question) };
+    assert_eq!((label.as_str(), yes.as_str(), asking.secret), ("Address", "Add", false));
+    let shell = app.send(Event::Answer(Answer::Text { text: published() }));
+    assert_eq!(said(&shell), ["Reading the calendar"]);
+
+    let mut asked = app.network();
+    let (id, NetworkRequest::Act { action, answer }) = asked.remove(0) else { panic!("{asked:?}") };
+    let host = Lumenna::open(app.profile.to_str().unwrap()).unwrap();
+    host.keep_accounts_with(|| Some(vec![7; 32]));
+    let done = host.act_online_now(*action, answer).unwrap();
+    app.session.tick();
+    let shell = app.answer_network(id, NetworkAnswer::Acted(Box::new(Ok(done))));
+    assert_eq!(said(&shell), ["Added calendar Work, 1 event"]);
+    let view = app.view();
+    let Some(Place::Calendar { name, .. }) = &view.place else { panic!("{:?}", view.place) };
+    assert_eq!((name.as_str(), view.list.as_ref().unwrap().items[0].row.title.as_str()), ("Work", "Standup"));
+
+    // Its events are the calendar's to say: none is made in it here.
+    assert_eq!(view.screen_actions.iter().map(|action| action.id.as_str()).filter(|id| id.starts_with("new-")).count(), 0);
+    let entry = view.sidebar.iter().find(|entry| entry.title == "Work").expect("it is listed under Calendars");
+    let hide = entry.offered.iter().find(|offered| offered.kind == ActionKind::Hide).unwrap().clone();
+    let shell = app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, entry.key.clone()), hide));
+    assert_eq!(said(&shell), ["Hid calendar Work"]);
+    let view = app.view();
+    assert!(view.list.as_ref().unwrap().items.is_empty());
+    assert_eq!(view.sidebar.iter().find(|entry| entry.title == "Work").unwrap().text, "Work, hidden");
+}
+
 #[test]
 fn settings_offer_erasing_everything_deleted_which_asks_first_as_any_rows_action() {
     let mut app = App::new();
@@ -3655,7 +3710,7 @@ fn a_phones_browse_and_a_watchs_root_come_from_the_sidebar() {
     app.session.tick();
     let arranged = lumenna_app::arrangement::arrangement(&app.view().sidebar, lumenna_app::arrangement::WatchKind::SyncsItself, true);
     let browse: Vec<&str> = arranged.browse.iter().map(|row| row.title.as_str()).collect();
-    assert_eq!(browse, ["Upcoming", "Projects", "Labels", "Saved Filters", "Blocks", "Review", "History", "Time Report", "Trash"], "in the view's own capitals");
+    assert_eq!(browse, ["Upcoming", "Projects", "Labels", "Saved Filters", "Calendars", "Blocks", "Review", "History", "Time Report", "Trash"], "in the view's own capitals");
     let projects = arranged.groups.iter().find(|group| group.group == lumenna_records::places::SidebarGroup::Projects).unwrap();
     assert_eq!(arranged.browse[1].detail, lumenna_records::places::SidebarGroup::Projects.count(projects.entries.len()), "counts what it holds");
     assert!(projects.entries.iter().any(|place| place.title == "Work"));

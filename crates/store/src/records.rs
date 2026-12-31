@@ -22,12 +22,12 @@ use automerge::transaction::Transactable;
 use jiff::civil;
 use lumenna_core::custom::{CustomFields, Field};
 use lumenna_core::id::{
-    AssignmentId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
+    AssignmentId, CalendarId, CompletionId, FilterId, LabelId, NodeId, ProjectId, ReminderId, SectionId, SeriesId,
     TaskId, TemplateId,
 };
 use lumenna_core::model::{
     AssignmentStatus, BlockAssignment, BlockException, BlockFlags, BlockKind, BlockRef,
-    BlockSeries, Delivery, Device, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label,
+    BlockSeries, Calendar, Delivery, Device, Due, DayChange, ExceptionAction, ExternalProvider, ExternalRef, Label,
     Priority, Project, Recurrence, Reminder, ReminderAck, ReminderAction, ReminderAnchor,
     ReminderTarget, SavedFilter, Section, SetFor, Settings, Task, TaskCompletion, Template, Trigger, TzName, Verbosity,
 };
@@ -136,6 +136,7 @@ fn read_external<D: ReadDoc>(r: &Reader<'_, D>) -> Option<ExternalRef> {
     Some(ExternalRef {
         provider: ExternalProvider::read(r.string("provider").as_deref()),
         source: r.string("source").unwrap_or_default(),
+        also: r.id_set("also"),
         external_id: r.string("external_id")?,
         read_only: r.bool("read_only").unwrap_or(true),
         said: r.map("said").map(|said| said.keys().into_iter().filter_map(|key| Some((key.clone(), said.string(&key)?))).collect()).unwrap_or_default(),
@@ -148,6 +149,9 @@ fn write_external<T: Transactable>(w: &mut Writer<'_, T>, ext: &ExternalRef) -> 
     w.set_string("provider", None, ext.provider.word())?;
     w.set_string("external_id", None, &ext.external_id)?;
     w.set_string("source", None, &ext.source)?;
+    if !ext.also.is_empty() {
+        w.set_members("also", None, &ext.also)?;
+    }
     w.set_bool("read_only", None, ext.read_only)?;
     let mut said = w.map("said")?;
     for (field, hash) in &ext.said {
@@ -596,6 +600,60 @@ impl Record for Template {
         w.set_string("name", was.map(|b| b.name.as_str()), &self.name)?;
         // One plain value and never a text: two templates saved at once would merge into neither.
         w.set_string("contents", was.map(|b| b.contents.as_str()), &self.contents)?;
+        w.set_opt_time("deleted_at", was.map(|b| b.deleted_at.as_ref()), self.deleted_at.as_ref())
+    }
+}
+
+/// What a key of a calendar that names a set it is in starts with, the set's name folded after it.
+const SET: &str = "set:";
+
+/// Not [`INLINE`](Record::INLINE), though two devices make one alike: its identifier is worked out from
+/// what it is fetched from, so its map is made by a change both make ([`crate::doc`]'s `Alike`).
+impl Record for Calendar {
+    const DOMAIN: Domain = Domain::Core;
+    const COLLECTION: &'static str = crate::doc::CALENDARS;
+    type Key = CalendarId;
+
+    fn key(&self) -> CalendarId {
+        self.id
+    }
+
+    fn key_string(key: &CalendarId) -> String {
+        key.to_string()
+    }
+
+    fn parse_key(text: &str) -> Option<CalendarId> {
+        text.parse().ok()
+    }
+
+    fn hydrate<D: ReadDoc>(r: &Reader<'_, D>, id: CalendarId) -> Option<Self> {
+        Some(Self {
+            id,
+            provider: ExternalProvider::read(r.string("provider").as_deref()),
+            name: r.string("name").unwrap_or_default(),
+            zone: r.string("zone").map(TzName::new),
+            color: r.string("color"),
+            hidden: r.bool("hidden").unwrap_or(false),
+            sets: r.strings_under(SET).collect(),
+            deleted_at: r.timestamp("deleted_at"),
+        })
+    }
+
+    fn write<T: Transactable>(&self, w: &mut Writer<'_, T>, was: Option<&Self>) -> Result<()> {
+        w.set_string("provider", was.map(|b| b.provider.word()), self.provider.word())?;
+        w.set_string("name", was.map(|b| b.name.as_str()), &self.name)?;
+        w.set_opt_str("zone", was.map(|b| b.zone.as_ref()), self.zone.as_ref())?;
+        w.set_opt_str("color", was.map(|b| b.color.as_ref()), self.color.as_ref())?;
+        w.set_bool("hidden", was.map(|b| b.hidden), self.hidden)?;
+        // A key for each, so two devices each putting it in one leave it in both.
+        let folded = |c: &Self| c.sets.iter().map(|set| (lumenna_core::custom::folded(set), set.clone())).collect::<std::collections::BTreeMap<_, _>>();
+        let (had, has) = (was.map(folded).unwrap_or_default(), folded(self));
+        for name in had.keys().filter(|name| !has.contains_key(*name)) {
+            w.clear(&format!("{SET}{name}"))?;
+        }
+        for (name, set) in has.iter().filter(|(name, set)| had.get(*name) != Some(*set)) {
+            w.set_string(&format!("{SET}{name}"), None, set)?;
+        }
         w.set_opt_time("deleted_at", was.map(|b| b.deleted_at.as_ref()), self.deleted_at.as_ref())
     }
 }

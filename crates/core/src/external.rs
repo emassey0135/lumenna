@@ -19,7 +19,7 @@ use jiff::{Timestamp, civil};
 use uuid::Uuid;
 
 use crate::edit::{Change, Edit, EditError, Transition};
-use crate::id::{ProjectId, SectionId, SeriesId, TaskId};
+use crate::id::{CalendarId, ProjectId, SectionId, SeriesId, TaskId};
 use crate::model::{
     BlockException, BlockFlags, BlockKind, BlockSeries, DayChange, Due, ExceptionAction, ExternalProvider, ExternalRef,
     Priority, Project, Section, Start, Task, TzName,
@@ -108,6 +108,14 @@ pub fn series_id(provider: ExternalProvider, external_id: &str) -> SeriesId {
 #[must_use]
 pub fn project_id(provider: ExternalProvider, external_id: &str) -> ProjectId {
     ProjectId::from_uuid(derived("project", provider, external_id))
+}
+
+/// The calendar fetched as `kind` ("ics", "caldav") from `address` is: the same on every device that
+/// follows it, and nothing of the address to be read back from it, since that can be a secret.
+/// **Frozen**, as every identifier worked out is.
+#[must_use]
+pub fn calendar_id(kind: &str, address: &str) -> CalendarId {
+    CalendarId::from_uuid(Uuid::new_v5(&Uuid::NAMESPACE_OID, format!("lumenna\0calendar\0{kind}\0{address}").as_bytes()))
 }
 
 /// The section `external_id` of `provider` is.
@@ -350,12 +358,16 @@ fn said_of_day(said: &str) -> (&str, &str) {
 /// `held` as it is once `told` is taken in, or none where that changes nothing.
 fn settled<R: Sourced>(held: &R, told: &Told<R>, source: &Source, now: Timestamp) -> Option<R> {
     let was = held.external()?;
-    // Another record altogether, as only two names made to clash could be; or one the person has
-    // from another source, which goes on saying what it is until it no longer has it.
-    if was.external_id != told.external_id || (was.source != source.id && !was.gone) {
+    // Another record altogether, as only two names made to clash could be.
+    if was.external_id != told.external_id {
         return None;
     }
     let mut after = held.clone();
+    // One the person has from another source, which goes on saying what it is until it no longer has it.
+    if was.source != source.id && !was.gone {
+        let also = after.external_mut().as_mut().is_some_and(|external| external.also.insert(source.id.clone()));
+        return also.then_some(after);
+    }
     if was.gone {
         *after.deleted() = None;
     } else if after.deleted().is_some() {
@@ -379,7 +391,8 @@ fn settled<R: Sourced>(held: &R, told: &Told<R>, source: &Source, now: Timestamp
         said.insert(field.name.to_owned(), new);
     }
     said.extend(told.days.iter().map(|(date, action)| (day_key(*date), day_said(action, |field| told.says.contains(&field)))));
-    let is = ExternalRef { source: source.id.clone(), said, gone: false, read_only: source.read_only, provider: source.provider, ..was.clone() };
+    let also = was.also.iter().filter(|also| **also != source.id).cloned().collect();
+    let is = ExternalRef { source: source.id.clone(), also, said, gone: false, read_only: source.read_only, provider: source.provider, ..was.clone() };
     if *was != is {
         *after.external_mut() = Some(is);
     }
@@ -401,6 +414,7 @@ fn made<R: Sourced>(told: &Told<R>, source: &Source, now: Timestamp) -> R {
     *record.external_mut() = Some(ExternalRef {
         provider: source.provider,
         source: source.id.clone(),
+        also: BTreeSet::new(),
         external_id: told.external_id.clone(),
         read_only: source.read_only,
         said: said.chain(days).collect(),
@@ -410,14 +424,25 @@ fn made<R: Sourced>(told: &Told<R>, source: &Source, now: Timestamp) -> R {
     record
 }
 
-/// `held` in the trash since its source no longer has it, where it was that source's.
+/// `held` once `source` no longer has it: in the trash where nothing else does, and none where it was
+/// never that source's.
 fn left<R: Sourced>(held: &R, source: &Source, now: Timestamp) -> Option<R> {
-    let was = held.external().filter(|was| was.provider == source.provider && was.source == source.id && !was.gone)?;
-    let gone = ExternalRef { gone: true, last_synced: now, ..was.clone() };
+    let was = held.external().filter(|was| !was.gone && (was.source == source.id || was.also.contains(&source.id)))?;
     let mut after = held.clone();
     if after.deleted().is_some() {
         return None;
     }
+    let mut also: BTreeSet<String> = was.also.iter().filter(|also| **also != source.id).cloned().collect();
+    if was.source != source.id {
+        *after.external_mut() = Some(ExternalRef { also, ..was.clone() });
+        return Some(after);
+    }
+    // Another has it still, which says what it is from its next fetch on.
+    if let Some(next) = also.pop_first() {
+        *after.external_mut() = Some(ExternalRef { source: next, also, ..was.clone() });
+        return Some(after);
+    }
+    let gone = ExternalRef { gone: true, last_synced: now, ..was.clone() };
     *after.deleted() = Some(now);
     *after.external_mut() = Some(gone);
     Some(after)
@@ -431,6 +456,24 @@ pub fn called_off(snapshot: &Snapshot, source: &Source, external_id: &str, now: 
     let held = snapshot.series.get(&series_id(source.provider, external_id));
     let Some((before, after)) = held.and_then(|held| Some((held.clone(), left(held, source, now)?))) else { return Edit::nothing() };
     Edit { description: format!("Deleted block {}", before.title), changes: vec![Change::Series(Box::new(Transition { before: Some(before), after: Some(after) }))] }
+}
+
+/// What becomes of everything `source` of `provider` said once the person has no more to do with it: its
+/// blocks and its tasks not done go to the trash as gone from there, but what something else has too,
+/// and come back if it is asked again.
+#[must_use]
+pub fn emptied(snapshot: &Snapshot, provider: ExternalProvider, source: &str, now: Timestamp) -> Vec<Change> {
+    let source = Source { provider, id: source.to_owned(), read_only: true };
+    let facts = Facts::new(snapshot);
+    let tasks = snapshot.tasks.values().filter(|task| !facts.is_completed(task)).filter_map(|task| {
+        let after = left(task, &source, now)?;
+        Some(Change::Task(Box::new(Transition { before: Some(task.clone()), after: Some(after) })))
+    });
+    let series = snapshot.series.values().filter_map(|series| {
+        let after = left(series, &source, now)?;
+        Some(Change::Series(Box::new(Transition { before: Some(series.clone()), after: Some(after) })))
+    });
+    tasks.chain(series).collect()
 }
 
 /// The identifiers of what `fetched` holds that is not here: what is to be made, but for what was
@@ -772,6 +815,7 @@ mod tests {
         assert_eq!(file_id("task", "todotxt", "a").to_string(), "39452839-203f-51c6-94f7-312cc21aa2d0");
         assert_eq!(series_id(ExternalProvider::IcsUrl, "a").to_string(), "0ee45e3f-5408-5c5c-b60f-03b0216ddfbf");
         assert_eq!(series_id(ExternalProvider::EventKit, "a"), series_id(ExternalProvider::CalDav, "a"), "a meeting is one in any calendar");
+        assert_eq!(calendar_id("ics", "https://example.com/a.ics").to_string(), "cf40b5ad-5453-5f01-80bb-93b4d6401546");
         assert_eq!(hashed(""), "cbf29ce484222325");
         assert_eq!(hashed("a"), "af63dc4c8601ec8c", "FNV-1a's own test vector");
         assert_eq!(Due::on(date(2030, 4, 9)).said(), "2030-04-09    ");
@@ -783,13 +827,21 @@ mod tests {
     fn a_thing_another_source_has_is_left_to_it_until_it_is_gone_from_there() {
         let held = after(&Snapshot::default(), &having(feed("one", true), vec![told("Lab")]));
         let other = having(feed("two", true), vec![told("Lab, as the other has it")]);
-        assert!(take_in(&held, &other, &BTreeSet::new(), NOW).is_empty());
-        let gone = after(&held, &Fetched { whole: Some(date(2030, 1, 1)..=date(2030, 12, 31)), ..feed("one", true) });
+        let both = after(&held, &other);
+        assert_eq!((only(&both).title.as_str(), only(&both).external.as_ref().unwrap().source.as_str()), ("Lab", "one"));
+        assert!(take_in(&both, &other, &BTreeSet::new(), NOW).is_empty());
+        // Gone from the first, it is there all along, and as the other has it once that is asked.
+        let nothing = Fetched { whole: Some(date(2030, 1, 1)..=date(2030, 12, 31)), ..feed("one", true) };
+        let gone = after(&both, &nothing);
+        assert!(!only(&gone).is_deleted());
+        let taken = after(&gone, &other);
+        let external = only(&taken).external.as_ref().unwrap();
+        assert_eq!((only(&taken).title.as_str(), external.source.as_str(), external.also.len()), ("Lab, as the other has it", "two", 0));
+        // With nothing else to have it, it goes to the trash, from where whatever has it brings it back.
+        let gone = after(&held, &nothing);
         assert!(only(&gone).is_deleted());
         let taken = after(&gone, &other);
-        let task = only(&taken);
-        assert_eq!((task.title.as_str(), task.is_deleted()), ("Lab, as the other has it", false));
-        assert_eq!(task.external.as_ref().unwrap().source, "two");
+        assert_eq!((only(&taken).is_deleted(), only(&taken).external.as_ref().unwrap().source.as_str()), (false, "two"));
     }
 
     #[test]

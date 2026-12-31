@@ -53,6 +53,9 @@ use crate::types::{PairedWith, PeerSync, Reach, SyncReport, SyncStatus};
 use crate::words::count_line;
 use crate::{Lumenna, PairBy, PairingNote, repaired};
 
+/// How often what calendars are due is looked at.
+const LOOK_AT_CALENDARS: Duration = Duration::from_secs(60);
+
 /// How long a pairing waits for the other device, and then for the answer given on it.
 const PAIR_WAIT: Duration = Duration::from_secs(10 * 60);
 
@@ -1161,6 +1164,20 @@ async fn follow_connections(node: &Node, lumenna: &Lumenna, changed: &impl Fn())
 }
 
 /// The loop: answer, send local changes on, catch up periodically, and do rounds on request.
+/// Reads the calendars whose address this device has as each falls due, for as long as it syncs.
+async fn follow_calendars(lumenna: &Arc<Lumenna>, changed: &impl Fn()) {
+    let mut tick = n0_future::time::interval(LOOK_AT_CALENDARS);
+    loop {
+        tick.tick().await;
+        // On a task of its own: the keychain may wait on the person, which no round does.
+        let reading = Arc::clone(lumenna);
+        let read = n0_future::task::AbortOnDropHandle::new(n0_future::task::spawn(async move { reading.update_calendars().await }));
+        if matches!(read.await, Ok(Ok(true))) {
+            changed();
+        }
+    }
+}
+
 async fn run(
     node: Node,
     lumenna: Arc<Lumenna>,
@@ -1172,6 +1189,7 @@ async fn run(
         () = rounds(&node, &lumenna, &changed, asked, stopping) => {}
         () = follow_connections(&node, &lumenna, &changed) => {}
         () = follow_handing(&node, &lumenna, &changed) => {}
+        () = follow_calendars(&lumenna, &changed) => {}
     }
     let _ = lumenna.store().remove_local_value(CONNECTED);
     node.close().await;

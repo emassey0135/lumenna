@@ -155,7 +155,7 @@ pub fn new_from(place: Option<&Place>) -> Action {
     };
     let mut action = Action::new(ActionKind::NewFromTemplate, Subject::Template, "New from Template", target);
     action.other = match place {
-        Some(Place::Today | Place::Blocks) => Some("block".to_owned()),
+        Some(Place::Today | Place::Blocks | Place::Calendar { .. }) => Some("block".to_owned()),
         Some(Place::Tasks | Place::Upcoming | Place::Project { .. } | Place::Label { .. } | Place::Filter { .. }) => Some("task".to_owned()),
         _ => None,
     };

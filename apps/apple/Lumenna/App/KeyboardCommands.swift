@@ -10,6 +10,7 @@ import UIKit
     @objc optional func newProject()
     @objc optional func newLabel()
     @objc optional func newFilter()
+    @objc optional func newCalendar()
     /// New from Template: the core asks which, and its day, over whatever is in front.
     @objc optional func newFromTemplate()
     @objc optional func syncNow()
@@ -62,6 +63,7 @@ enum KeyboardCommands {
         case "new-project": #selector(CommandActions.newProject)
         case "new-label": #selector(CommandActions.newLabel)
         case "new-filter": #selector(CommandActions.newFilter)
+        case "new-calendar": #selector(CommandActions.newCalendar)
         case "new-from-template": #selector(CommandActions.newFromTemplate)
         case "sync-now": #selector(CommandActions.syncNow)
         case "back-up": #selector(CommandActions.backUp)
