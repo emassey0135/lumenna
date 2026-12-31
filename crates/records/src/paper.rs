@@ -86,7 +86,7 @@ pub fn timeline_key(beside: bool, under: bool, between: bool, over: bool) -> Str
     let mut said = "Each line is half an hour. A bar of full cells after the time is a block, as long as it lasts, its name beside its first line.".to_owned();
     for (is, more) in [
         (beside, " Bars side by side are blocks in the same half hour."),
-        (under, " Where one block follows right after another, the first ends in a cell without its lowest dots."),
+        (under, " A bar with another right under it ends in a cell without its lowest dots."),
         (between, " A time before a name is when that block starts, where it is not the line's."),
         (over, " A line with no time goes on with the names above it."),
     ] {
