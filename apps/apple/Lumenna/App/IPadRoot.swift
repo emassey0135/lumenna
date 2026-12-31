@@ -93,8 +93,8 @@ final class IPadRoot: UISplitViewController, UISplitViewControllerDelegate, Comm
         switch place {
         case .today: return day
         case .tasks: return tasks
-        case .upcoming, .blocks, .trash, .history, .review, .report, .project, .label, .filter:
-            return TaskListViewController(core: core, place: place)
+        // Every other place is a list, one the core adds among them.
+        default: return TaskListViewController(core: core, place: place)
         }
     }
 

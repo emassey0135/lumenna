@@ -906,7 +906,7 @@ mod tests {
         let at = server.has("/a.ics", 200, "", &whole);
         lumenna.add_calendar(&at).await.unwrap();
         let first = &whole[..whole.rfind("BEGIN:VEVENT").unwrap()];
-        for part in [first.to_owned(), format!("{first}BEGIN:VEVENT\r\nSUMMARY:END:VCALENDAR")] {
+        for part in [first.to_owned(), format!("{first}END:VCAL"), format!("{first}BEGIN:VEVENT\r\nSUMMARY:END:VCALENDAR")] {
             server.has("/a.ics", 200, "", &part);
             let refused = lumenna.update_calendar("Work").await.unwrap_err();
             assert!(refused.message().contains("only part of it came"), "{}", refused.message());

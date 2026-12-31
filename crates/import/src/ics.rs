@@ -234,7 +234,7 @@ impl Line {
 /// What stands between a `BEGIN` and its `END`.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Part {
-    /// Whether something in the file was never ended, so that more of it was to come.
+    /// Whether the file goes no further than something in it, its last calendar never ended.
     pub(crate) cut_short: bool,
     pub(crate) kind: String,
     lines: Vec<Line>,
@@ -248,10 +248,12 @@ impl Part {
         // Folded lines are one line: what follows begins with a space.
         let text = text.replace("\r\n", "\n").replace('\r', "\n").replace("\n ", "").replace("\n\t", "");
         let mut open = vec![Self::default()];
+        let mut whole = false;
         for line in text.lines().filter_map(Line::read) {
             match line.name.as_str() {
                 "BEGIN" => open.push(Self { kind: line.value.trim().to_ascii_uppercase(), ..Self::default() }),
                 "END" if open.len() > 1 => {
+                    whole = open.len() == 2 && line.value.trim().eq_ignore_ascii_case("VCALENDAR");
                     let ended = open.pop().unwrap_or_default();
                     open.last_mut().expect("the first is never ended").parts.push(ended);
                 }
@@ -259,7 +261,7 @@ impl Part {
                 _ => open.last_mut().expect("the first is never ended").lines.push(line),
             }
         }
-        let cut_short = open.len() > 1;
+        let cut_short = open.len() > 1 || !whole;
         while open.len() > 1 {
             let ended = open.pop().unwrap_or_default();
             open.last_mut().expect("the first is never ended").parts.push(ended);
