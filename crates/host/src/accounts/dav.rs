@@ -276,17 +276,18 @@ impl Server {
     }
 
     /// Whether the password may be sent to `url`, wherever the server says that is: never over http where the
-    /// person's own address for it is https.
-    fn may_go(&self, url: &Url) -> bool {
-        may_have_password(url) && (url.scheme() == "https" || self.address.scheme() == "http")
+    /// person's own address for it is https, nor on from an answer that came over https (`from`).
+    fn may_go(&self, from: &Url, url: &Url) -> bool {
+        may_have_password(url) && (url.scheme() == "https" || (self.address.scheme() == "http" && from.scheme() == "http"))
     }
 
     /// Asks `at` with `method`, of itself or, at a depth of one, of what is in it too, and gives what is
     /// answered of each.
     async fn ask(&self, method: &str, at: &Url, depth: &str, body: &str) -> std::result::Result<Vec<About>, Not> {
         let mut at = at.clone();
+        let mut from = at.clone();
         for _ in 0..=MOST_REDIRECTS {
-            if !self.may_go(&at) {
+            if !self.may_go(&from, &at) {
                 return Err(Not::Answered(LumennaError::new(format!("{} keeps it where a password could be read on the way there", self.title))));
             }
             let method = Method::from_bytes(method.as_bytes()).map_err(|_| self.unreached())?;
@@ -308,7 +309,8 @@ impl Server {
                 }
                 301 | 302 | 307 | 308 => {
                     let to = answer.headers.get("location").and_then(|to| to.to_str().ok());
-                    at = to.and_then(|to| at.join(to).ok()).ok_or(Not::There)?;
+                    let to = to.and_then(|to| at.join(to).ok()).ok_or(Not::There)?;
+                    from = std::mem::replace(&mut at, to);
                 }
                 401 => return Err(Not::Answered(self.wrong())),
                 429 | 500.. => return Err(Not::Answered(self.unreached())),
@@ -445,6 +447,15 @@ mod tests {
         for far in ["http://dav.example.com", "http://8.8.8.8/", "http://100.128.0.1/", "ftp://nas.local", "", "https://"] {
             assert!(taken(far).is_err(), "{far}");
         }
+    }
+
+    #[test]
+    fn one_sent_on_from_https_goes_to_no_http() {
+        let [near, far] = ["http://nas.local/", "https://nas.local/"].map(|at| Url::parse(at).unwrap());
+        let typed = |at: &Url| Server::new("CalDAV", at.as_str(), "kim", "secret").unwrap();
+        assert!(typed(&near).may_go(&near, &near) && typed(&near).may_go(&near, &far));
+        assert!(!typed(&near).may_go(&far, &near), "a password that went sealed is not then sent in the open");
+        assert!(!typed(&far).may_go(&near, &near));
     }
 
     #[test]

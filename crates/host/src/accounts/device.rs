@@ -251,8 +251,8 @@ fn found(reminders: &[DeviceReminder]) -> Found {
     let mut found = Found { system: System::AppleReminders, projects: Vec::new(), sections: Vec::new(), tasks: Vec::new(), odd: BTreeMap::new() };
     let mut lists: BTreeMap<&str, usize> = BTreeMap::new();
     for reminder in reminders {
-        let project = *lists.entry(&reminder.list).or_insert_with(|| {
-            found.projects.push(FoundProject { name: reminder.list.clone(), ..FoundProject::default() });
+        let project = *lists.entry(&reminder.list_id).or_insert_with(|| {
+            found.projects.push(FoundProject { id: Some(reminder.list_id.clone()), name: reminder.list.clone(), ..FoundProject::default() });
             found.projects.len() - 1
         });
         let moment = |at: Option<i64>| Timestamp::from_millisecond(at?).ok();
@@ -372,6 +372,7 @@ mod tests {
     fn a_reminder_is_a_task_of_its_lists_project() {
         let reminder = DeviceReminder {
             id: "3F2504E0-4F89-11D3-9A0C-0305E82C3301".to_owned(),
+            list_id: "a".to_owned(),
             list: "Shopping".to_owned(),
             title: "Buy milk".to_owned(),
             link: Some("https://example.com".to_owned()),
@@ -381,8 +382,11 @@ mod tests {
             rule: Some("FREQ=WEEKLY".to_owned()),
             ..DeviceReminder::default()
         };
-        let found = found(&[reminder.clone(), DeviceReminder { id: "other".to_owned(), due: None, rule: Some("FREQ=SOMETIMES".to_owned()), ..reminder }]);
-        assert_eq!((found.projects.len(), found.odd.get(&Odd::Repeat)), (1, Some(&1)));
+        let other = DeviceReminder { id: "other".to_owned(), due: None, rule: Some("FREQ=SOMETIMES".to_owned()), ..reminder.clone() };
+        // Another account's list of the same name.
+        let elsewhere = DeviceReminder { id: "elsewhere".to_owned(), list_id: "b".to_owned(), ..reminder.clone() };
+        let found = found(&[reminder, other, elsewhere]);
+        assert_eq!((found.projects.len(), found.odd.get(&Odd::Repeat)), (2, Some(&1)));
         let due = found.tasks[0].due.clone().unwrap();
         assert_eq!((due.date, due.time, due.recurrence.unwrap().rrule.as_str()), (date(2027, 1, 8), Some(jiff::civil::time(17, 30, 0, 0)), "FREQ=WEEKLY"));
         assert_eq!((found.tasks[0].notes.as_str(), found.tasks[1].notes.as_str()), ("https://example.com", "https://example.com\n\nRepeats: FREQ=SOMETIMES"));

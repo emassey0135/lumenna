@@ -39,7 +39,8 @@ final class AppModel {
         // Calendar's, Contacts' and Reminders' data, which the core asks for once the person does.
         let held = DeviceData()
         device.readAppsWith(apps: held)
-        held.follow { [device] in device.appsChanged() }
+        // Weakly: the device keeps what it reads through.
+        held.follow { [weak device] in device?.appsChanged() }
         #endif
         app = try LumennaApp.App(device: device, platform: platform, locale: Writing(), shell: relay)
         view = app.view()

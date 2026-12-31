@@ -156,7 +156,8 @@ crosses the FFI.
   `Device::read_apps_with`): its calendars and its contacts' birthdays, followed as an account's are but with
   nothing to sign in with nor hand on, and Apple's Reminders, imported once. A shell gives neutral records (or
   iCalendar), decides nothing, asks its platform's permission only where it `may_ask`, and gives none where the
-  person said no; `Abilities` says which it has. A repeating event is on the days the platform has it on,
+  person said no; `Abilities` says which it has. A watch hands over none: its calendars and contacts are its
+  phone's, added there, and the Apple Watch signs in with nothing. A repeating event is on the days the platform has it on,
   whatever its rule alone would give.
 - **A file opened from outside is read back and asked about first** (`Event::OpenFile`,
   `Lumenna::open_file`), whatever it is, since nobody says who sent it; one the person picks in Settings

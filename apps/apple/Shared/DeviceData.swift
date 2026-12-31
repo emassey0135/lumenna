@@ -224,6 +224,7 @@ final class DeviceData: LumennaApp.DeviceApps {
         let time = away.map { written($0, as: "HH:mm", in: .current) } ?? due?.hour.map { String(format: "%02d:%02d", $0, due?.minute ?? 0) }
         return LumennaApp.DeviceReminder(
             id: reminder.calendarItemExternalIdentifier ?? reminder.calendarItemIdentifier,
+            listId: reminder.calendar?.calendarIdentifier ?? "",
             list: reminder.calendar?.title ?? "",
             title: reminder.title ?? "",
             notes: reminder.notes ?? "",

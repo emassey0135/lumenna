@@ -102,7 +102,9 @@ pub struct YearlyDay {
 pub struct DeviceReminder {
     /// What its service knows it by.
     pub id: String,
-    /// The list it is in.
+    /// What its service knows the list it is in by: two accounts can each have one of a name.
+    pub list_id: String,
+    /// What that list is called.
     pub list: String,
     /// What it is called.
     pub title: String,

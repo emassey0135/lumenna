@@ -579,11 +579,16 @@ impl Lumenna {
             self.leave_calendars(&mut feed, followed, now)?;
             // One handed here by another device has none until it is read.
             if !feed.state.calendars.is_empty() && !feed.state.calendars.keys().any(followed) {
-                // With all it has followed no more, it is let go of once undoing that is unlikely.
-                if feed.state.calendars.values().all(|known| known.left.is_some_and(|left| now.duration_since(left) >= KEPT)) {
-                    self.take_away_account(&feed.account.id)?;
+                // One followed on another of the person's devices may be this account's too, which its
+                // server alone can say.
+                let asked = within(feed.state.tried, EVERY, now) || !keeps_calendars(&feed.account.service) || !self.has_strays(&snapshot)?;
+                if asked {
+                    // With all it has followed no more, it is let go of once undoing that is unlikely.
+                    if feed.state.calendars.values().all(|known| known.left.is_some_and(|left| now.duration_since(left) >= KEPT)) {
+                        self.take_away_account(&feed.account.id)?;
+                    }
+                    continue;
                 }
-                continue;
             }
             // One followed again is read at once.
             let is_back = feed.state.calendars.iter().any(|(id, known)| known.left.is_some() && followed(id));
@@ -640,6 +645,8 @@ impl Lumenna {
             Ok(Secret::Address(address)) => self.read_address(&address, &mut state).await,
             Ok(Secret::Password { server, user, password }) => match Server::new(&account.service, &server, &user, &password) {
                 Ok(server) => match self.listed_at(&server, &mut state).await {
+                    // With none of them followed, those made there since are not either.
+                    Ok(listed) if self.is_left(&state, &listed)? => Ok(BTreeMap::new()),
                     Ok(listed) => self.read_listed(listed, &Reads::Server(&server), &mut state).await,
                     Err(error) => Err(error),
                 },
@@ -670,9 +677,26 @@ impl Lumenna {
         }
         // Taken away while it was read, there is nothing to keep of it.
         if self.accounts()?.iter().any(|held| held.id == account.id) {
+            // What changed while it was read may not be in what was.
+            state.changed |= self.feed_state(&account.id)?.1.changed;
             self.keep_feed_state(&account.id, &state)?;
         }
         read
+    }
+
+    /// Whether a calendar of a server's is followed that no account here is known to have: one another
+    /// device found since.
+    fn has_strays(&self, snapshot: &Snapshot) -> Result<bool> {
+        let known: std::collections::BTreeSet<CalendarId> = self.feeds()?.into_iter().flat_map(|feed| feed.state.calendars.into_keys()).collect();
+        Ok(snapshot.calendars.values().any(|calendar| calendar.provider == ExternalProvider::CalDav && calendar.deleted_at.is_none() && !known.contains(&calendar.id)))
+    }
+
+    /// Whether the person follows none of an account's calendars any more, neither those known nor those
+    /// its server lists now.
+    fn is_left(&self, state: &State, listed: &[Listed]) -> Result<bool> {
+        let snapshot = self.with(|store| Ok(repaired(store)))?;
+        let mut all = state.calendars.keys().copied().chain(listed.iter().map(Listed::id));
+        Ok(!state.calendars.is_empty() && !all.any(|id| live(&snapshot, id).is_ok()))
     }
 
     /// Reads the one calendar at `address`.
@@ -1433,11 +1457,16 @@ mod tests {
         people: Option<Vec<DevicePerson>>,
         reminders: Vec<DeviceReminder>,
         asked: Arc<Mutex<Vec<bool>>>,
+        /// Told as the calendars are being read.
+        reading: Option<std::sync::Weak<Lumenna>>,
     }
 
     impl DeviceData for Holds {
         fn calendars(&self, _: Timestamp, _: Timestamp, may_ask: bool) -> Option<Vec<DeviceCalendar>> {
             self.asked.lock().unwrap().push(may_ask);
+            if let Some(lumenna) = self.reading.as_ref().and_then(std::sync::Weak::upgrade) {
+                lumenna.device_changed().unwrap();
+            }
             self.calendars.lock().unwrap().clone()
         }
 
@@ -1508,10 +1537,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_changes_on_the_device_as_it_is_read_is_read_again() {
+        let (_dir, lumenna) = open_store();
+        let calendars = Arc::new(Mutex::new(Some(vec![on_device("1", "Work", "", &["Standup"])])));
+        let asked = Arc::default();
+        lumenna.read_device_with(Holds { calendars: Arc::clone(&calendars), asked: Arc::clone(&asked), ..Holds::default() });
+        choose(&lumenna, "Add Calendars on This Device").await.unwrap();
+        lumenna.read_device_with(Holds { calendars, asked: Arc::clone(&asked), reading: Some(Arc::downgrade(&lumenna)), ..Holds::default() });
+        age(&lumenna, EVERY);
+        lumenna.update_calendars().await.unwrap();
+        age(&lumenna, SETTLED);
+        lumenna.update_calendars().await.unwrap();
+        assert_eq!(asked.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
     async fn birthdays_are_a_calendar_and_reminders_tasks_imported_once() {
         let (_dir, lumenna) = open_store();
         let kim = DevicePerson { name: "Kim".to_owned(), birthday: Some(YearlyDay { year: None, month: 5, day: 12 }), anniversary: None };
-        let milk = DeviceReminder { id: "1".to_owned(), list: "Shopping".to_owned(), title: "Buy milk".to_owned(), ..DeviceReminder::default() };
+        let milk = DeviceReminder { id: "1".to_owned(), list_id: "a".to_owned(), list: "Shopping".to_owned(), title: "Buy milk".to_owned(), ..DeviceReminder::default() };
         lumenna.read_device_with(Holds { people: Some(vec![kim]), reminders: vec![milk], ..Holds::default() });
         assert_eq!(choose(&lumenna, "Add Birthdays from Contacts").await.unwrap().announcement, "Added calendar Birthdays, 1 event");
         assert_eq!(titles(&lumenna, "Birthdays"), ["Kim\u{2019}s birthday"]);
@@ -1560,6 +1604,33 @@ mod tests {
         age(&lumenna, AGAIN);
         assert!(lumenna.update_calendars().await.unwrap());
         assert_eq!(titles(&lumenna, "Work"), ["Standup"]);
+    }
+
+    #[tokio::test]
+    async fn an_account_another_device_found_a_calendar_of_is_kept_though_all_known_here_are_removed() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        server.keeps(&[("/home/work/", "Work", "1"), ("/home/club/", "Club", "1")]);
+        server.holds("/home/work/", &["Standup"]);
+        server.holds("/home/club/", &["Chess"]);
+        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        // As if Club were found by another device, and came here as the two synced.
+        let Followed { account, mut state, .. } = lumenna.feeds().unwrap().remove(0);
+        let club = lumenna.with(|store| Ok(store.snapshot().0.calendars.values().find(|calendar| calendar.name == "Club").unwrap().id)).unwrap();
+        state.calendars.remove(&club);
+        lumenna.keep_feed_state(&account.id, &state).unwrap();
+        let remove = |name: &str| lumenna.actions_of(Subject::Calendar, name).unwrap().into_iter().find(|action| action.kind == ActionKind::Delete).unwrap();
+        lumenna.act(remove("Work"), Answer::Yes).unwrap();
+        lumenna.update_calendars().await.unwrap();
+        age(&lumenna, KEPT);
+        server.holds("/home/club/", &["Chess", "Go"]);
+        assert!(lumenna.update_calendars().await.unwrap());
+        assert_eq!((lumenna.accounts().unwrap().len(), titles(&lumenna, "Club").len()), (1, 2));
+        lumenna.act(remove("Club"), Answer::Yes).unwrap();
+        lumenna.update_calendars().await.unwrap();
+        age(&lumenna, KEPT);
+        lumenna.update_calendars().await.unwrap();
+        assert!(lumenna.accounts().unwrap().is_empty());
     }
 
     #[tokio::test]
