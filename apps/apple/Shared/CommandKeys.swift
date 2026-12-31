@@ -28,7 +28,8 @@ struct CommandKey {
         "go-report": .init(key: "7"),
         "go-upcoming": .init(key: "8"),
         "go-weeks": .init(key: "9"),
-        "go-ahead": .init(key: "0"),
+        // Command-0 alone is the Mac's own window, as Mail's is.
+        "go-ahead": .init(key: "0", option: true),
         "mark-done": .init(key: "k"),
         "save-task": .init(key: "s"),
         "put-in-block": .init(key: "b"),
