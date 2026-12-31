@@ -43,6 +43,16 @@ impl Colour {
         PALETTE.into_iter().find(|c| c.name.eq_ignore_ascii_case(name))
     }
 
+    /// The palette's colour most like `hex` (`#RRGGBB`, whatever follows), as another app has it: by its
+    /// hue and how strong it is, however light or dark, since the palette has one of each.
+    #[must_use]
+    pub fn like(hex: &str) -> Option<Self> {
+        let (a, b) = hue(hex)?;
+        let far = |value: &str| hue(value).map_or(f64::INFINITY, |(its_a, its_b)| (its_a - a).powi(2) + (its_b - b).powi(2));
+        let far = |colour: &Self| far(colour.light).min(far(colour.dark));
+        PALETTE.into_iter().min_by(|one, other| far(one).total_cmp(&far(other)))
+    }
+
     /// Every colour's name, for saying which there are: "red, orange, …, and grey".
     #[must_use]
     pub fn names() -> String {
@@ -51,9 +61,31 @@ impl Colour {
     }
 }
 
+/// Where `hex` is between green and red, and between blue and yellow, as Oklab has them, whose
+/// distances are those the eye sees.
+fn hue(hex: &str) -> Option<(f64, f64)> {
+    let hex = hex.trim().strip_prefix('#')?;
+    let part = |at: usize| {
+        let c = f64::from(u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()?) / 255.0;
+        Some(if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) })
+    };
+    let (r, g, b) = (part(0)?, part(2)?, part(4)?);
+    let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+    let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+    let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+    Some((1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s, 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_apps_colour_is_the_nearest_of_the_palette() {
+        let like = |hex: &str| Colour::like(hex).map(|colour| colour.name);
+        assert_eq!(["#1BADF8FF", "#63DA38", "#FF2968FF", "#CC73E1", "#A2845E", "#8E8E93", "#000000"].map(like), ["blue", "green", "pink", "purple", "brown", "grey", "grey"].map(Some));
+        assert_eq!([like("blue"), like("#12"), like("#ééé")], [None; 3]);
+    }
 
     fn luminance(hex: &str) -> f64 {
         let channel = |at: usize| {

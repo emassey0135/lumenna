@@ -12,6 +12,7 @@
 //! What a service says is never put in an error a person or a log is given, and [`Secret`] never
 //! prints what it holds.
 
+mod dav;
 mod feeds;
 mod keychain;
 pub mod signin;
@@ -60,6 +61,15 @@ pub enum Secret {
     Token(String),
     /// An address nobody else is to have: a calendar's private one.
     Address(String),
+    /// A name and password a server takes, and that server's address.
+    Password {
+        /// Where it is.
+        server: String,
+        /// Who signs in.
+        user: String,
+        /// With what: an app password, where the service makes them.
+        password: String,
+    },
     /// What signing in through a browser gave.
     SignIn(signin::Grant),
 }
@@ -69,6 +79,7 @@ impl fmt::Debug for Secret {
         f.write_str(match self {
             Self::Token(_) => "Token(..)",
             Self::Address(_) => "Address(..)",
+            Self::Password { .. } => "Password(..)",
             Self::SignIn(_) => "SignIn(..)",
         })
     }

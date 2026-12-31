@@ -491,19 +491,22 @@ pub fn called_off(snapshot: &Snapshot, source: &Source, external_id: &str, now: 
     Edit { description: format!("Deleted block {}", before.title), changes: vec![Change::Series(Box::new(Transition { before: Some(before), after: Some(after) }))] }
 }
 
-/// What becomes of everything `source` of `provider` said once the person has no more to do with it: its
-/// blocks and its tasks not done go to the trash as gone from there, but what something else has too,
-/// and come back if it is asked again.
+/// What becomes of everything `sources` said once the person has no more to do with them: their
+/// blocks and their tasks not done go to the trash as gone from there, but what something else has too,
+/// and come back if they are asked again.
 #[must_use]
-pub fn emptied(snapshot: &Snapshot, provider: ExternalProvider, source: &str, now: Timestamp) -> Vec<Change> {
-    let source = Source { provider, id: source.to_owned(), read_only: true };
+pub fn emptied(snapshot: &Snapshot, sources: &[Source], now: Timestamp) -> Vec<Change> {
+    fn left_by_all<R: Sourced>(held: &R, sources: &[Source], now: Timestamp) -> Option<R> {
+        // One that two of them have goes with the second.
+        sources.iter().fold(None, |after, source| left(after.as_ref().unwrap_or(held), source, now).or(after))
+    }
     let facts = Facts::new(snapshot);
     let tasks = snapshot.tasks.values().filter(|task| !facts.is_completed(task)).filter_map(|task| {
-        let after = left(task, &source, now)?;
+        let after = left_by_all(task, sources, now)?;
         Some(Change::Task(Box::new(Transition { before: Some(task.clone()), after: Some(after) })))
     });
     let series = snapshot.series.values().filter_map(|series| {
-        let after = left(series, &source, now)?;
+        let after = left_by_all(series, sources, now)?;
         Some(Change::Series(Box::new(Transition { before: Some(series.clone()), after: Some(after) })))
     });
     tasks.chain(series).collect()
@@ -534,18 +537,9 @@ pub fn take_in(snapshot: &Snapshot, fetched: &Fetched, purged: &BTreeSet<Uuid>, 
     let source = &fetched.source;
     let mut changes = Vec::new();
     let mut made_here = BTreeSet::new();
-    // What went with the calendar, at the same moment, comes back with it.
-    let went = source.id.parse().ok().and_then(|id: CalendarId| snapshot.calendars.get(&id)?.deleted_at);
-    for project in fetched.projects.iter().filter(|p| !purged.contains(p.id.as_uuid())) {
-        let transition = match snapshot.projects.get(&project.id) {
-            None => Transition { before: None, after: Some(project.clone()) },
-            Some(held) if went.is_some() && held.deleted_at == went => {
-                Transition { before: Some(held.clone()), after: Some(Project { deleted_at: None, ..held.clone() }) }
-            }
-            Some(_) => continue,
-        };
+    for project in fetched.projects.iter().filter(|p| !snapshot.projects.contains_key(&p.id) && !purged.contains(p.id.as_uuid())) {
         made_here.insert(*project.id.as_uuid());
-        changes.push(Change::Project(Box::new(transition)));
+        changes.push(Change::Project(Box::new(Transition::created(project.clone()))));
     }
     // Its project merged into another since, or put in the trash with what was in it, or erased.
     let stands = |id: ProjectId, made: &BTreeSet<Uuid>| made.contains(id.as_uuid()) || snapshot.projects.get(&id).is_some_and(|p| p.deleted_at.is_none());

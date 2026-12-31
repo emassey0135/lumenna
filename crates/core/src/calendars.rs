@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use crate::custom::folded;
 use crate::words::listed;
 use crate::edit::{Change, Edit, EditError, Transition};
-use crate::external;
+use crate::external::{self, Source};
 use crate::id::{CalendarId, ProjectId};
 use crate::model::{BlockSeries, Calendar, Project};
 use crate::snapshot::Snapshot;
@@ -103,13 +103,21 @@ fn edited(description: String, before: &Calendar, after: Calendar) -> Edit {
 /// one followed already is left as it is.
 #[must_use]
 pub fn follow(snapshot: &Snapshot, calendar: Calendar) -> Edit {
-    let change = match snapshot.calendars.get(&calendar.id) {
-        None => Change::Calendar(Box::new(Transition::created(calendar.clone()))),
-        Some(held) if held.deleted_at.is_some() => changed(held, Calendar { deleted_at: None, hidden: false, ..held.clone() }),
+    let (name, changes) = match snapshot.calendars.get(&calendar.id) {
+        None => (calendar.name.clone(), vec![Change::Calendar(Box::new(Transition::created(calendar)))]),
+        Some(held) if held.deleted_at.is_some() => {
+            let mut changes = vec![changed(held, Calendar { deleted_at: None, hidden: false, ..held.clone() })];
+            // The projects made for its tasks that went with it, at the same moment.
+            let went = snapshot.projects.values().filter(|project| project.deleted_at == held.deleted_at);
+            changes.extend(went.map(|project| {
+                let back = Project { deleted_at: None, ..project.clone() };
+                Change::Project(Box::new(Transition { before: Some(project.clone()), after: Some(back) }))
+            }));
+            (held.name.clone(), changes)
+        }
         Some(_) => return Edit::nothing(),
     };
-    let name = snapshot.calendars.get(&calendar.id).map_or(&calendar.name, |held| &held.name);
-    Edit { description: format!("Added calendar {name}"), changes: vec![change] }
+    Edit { description: format!("Added calendar {name}"), changes }
 }
 
 /// Renames the calendar `id`, on the person's devices alone.
@@ -203,6 +211,26 @@ pub fn put_in_sets(snapshot: &Snapshot, id: CalendarId, names: &[String]) -> Res
     Ok(edited(said, before, Calendar { sets, ..before.clone() }))
 }
 
+/// What a calendar is to what it says of its events (`crate::external`).
+#[must_use]
+pub fn source(calendar: &Calendar) -> Source {
+    Source { provider: calendar.provider, id: calendar.id.to_string(), read_only: true }
+}
+
+/// What follows the calendars `ids` no more, and their names.
+fn removing(snapshot: &Snapshot, ids: &BTreeSet<CalendarId>, now: Timestamp) -> Result<(Vec<Change>, String), EditError> {
+    let followed = ids.iter().map(|id| live(snapshot, *id)).collect::<Result<Vec<_>, _>>()?;
+    let mut changes: Vec<Change> = followed.iter().map(|before| changed(before, Calendar { deleted_at: Some(now), ..(*before).clone() })).collect();
+    changes.extend(external::emptied(snapshot, &followed.iter().map(|calendar| source(calendar)).collect::<Vec<_>>(), now));
+    Ok((changes, called(&followed)))
+}
+
+/// Calendars by their names, as an edit's description has them: "calendars Home and Work".
+fn called(calendars: &[&Calendar]) -> String {
+    let names: Vec<&str> = calendars.iter().map(|calendar| calendar.name.as_str()).collect();
+    format!("{} {}", if names.len() == 1 { "calendar" } else { "calendars" }, listed(&names))
+}
+
 /// Stops following the calendar `id`: its events go with it, and what tasks it gave that are not done
 /// go to the trash, from where all of them come back if it is followed again.
 ///
@@ -210,26 +238,25 @@ pub fn put_in_sets(snapshot: &Snapshot, id: CalendarId, names: &[String]) -> Res
 ///
 /// If it is not followed.
 pub fn remove(snapshot: &Snapshot, id: CalendarId, now: Timestamp) -> Result<Edit, EditError> {
-    let before = live(snapshot, id)?;
-    let mut changes = vec![changed(before, Calendar { deleted_at: Some(now), ..before.clone() })];
-    changes.extend(external::emptied(snapshot, before.provider, &id.to_string(), now));
-    Ok(Edit { description: format!("Removed calendar {}", before.name), changes })
+    let (changes, called) = removing(snapshot, &[id].into(), now)?;
+    Ok(Edit { description: format!("Removed {called}"), changes })
 }
 
-/// What following the calendar `id` has done, for the undo history: undone, the calendar is removed as
-/// [`remove`] removes it, with the `projects` made for its tasks, and can be followed again.
+/// What following the calendars `ids` has done, for the undo history: undone, they are removed as
+/// [`remove`] removes one, with the `projects` made for their tasks, and can be followed again.
 ///
 /// # Errors
 ///
-/// If it is not followed.
-pub fn added(snapshot: &Snapshot, id: CalendarId, projects: &BTreeSet<ProjectId>, now: Timestamp) -> Result<Edit, EditError> {
-    let mut edit = remove(snapshot, id, now)?;
+/// If one is not followed.
+pub fn added(snapshot: &Snapshot, ids: &BTreeSet<CalendarId>, projects: &BTreeSet<ProjectId>, now: Timestamp) -> Result<Edit, EditError> {
+    let (mut changes, called) = removing(snapshot, ids, now)?;
     let made = projects.iter().filter_map(|id| snapshot.projects.get(id));
-    edit.changes.extend(made.map(|project| {
+    changes.extend(made.map(|project| {
         let trashed = Project { deleted_at: Some(now), ..project.clone() };
         Change::Project(Box::new(Transition { before: Some(project.clone()), after: Some(trashed) }))
     }));
-    Ok(Edit { description: format!("Added calendar {}", live(snapshot, id)?.name), ..edit.inverse() })
+    let removed = Edit { description: String::new(), changes };
+    Ok(Edit { description: format!("Added {called}"), ..removed.inverse() })
 }
 
 #[cfg(test)]

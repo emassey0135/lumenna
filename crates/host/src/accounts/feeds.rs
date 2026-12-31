@@ -1,4 +1,5 @@
-//! Calendars followed by their address: adding one, and reading each again about once an hour.
+//! Calendars followed, by their address or by signing in to the server that keeps them (`dav.rs`):
+//! adding them, and reading each again about once an hour.
 //!
 //! An address is a secret as often as not, so it is an account of this device's ([`Secret::Address`]),
 //! which another of the person's devices has only by being handed it. Which calendars there are is the
@@ -12,9 +13,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::civil::Date;
 use jiff::{SignedDuration, Span, Timestamp, ZonedDateTime};
-use lumenna_core::calendars::{added, follow, live};
+use lumenna_core::calendars::{added, follow, live, source};
+use lumenna_core::colour::Colour;
 use lumenna_core::edit::{Change as Edited, Edit};
-use lumenna_core::external::{Fetched, Source, calendar_id, emptied, task_id};
+use lumenna_core::external::{Fetched, calendar_id, emptied, task_id};
 use lumenna_core::id::{CalendarId, ProjectId};
 use lumenna_core::model::{Calendar, ExternalProvider, Project, TzName};
 use lumenna_core::order::OrderKey;
@@ -22,12 +24,14 @@ use lumenna_core::snapshot::Snapshot;
 use lumenna_core::words::listed;
 use lumenna_import::{Clock, Feed, read_feed};
 use lumenna_records::accounts::CALENDAR as SERVICE;
+use lumenna_records::calendar_accounts::{CalendarSignIn, keeps_calendars};
 use lumenna_records::calendars::Calendars;
 use lumenna_records::words::count_line;
 use lumenna_store::Store;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use super::dav::{self, Listed, Server};
 use super::{Account, Secret, signin};
 use crate::error::{LumennaError, Result};
 use crate::types::Change;
@@ -52,26 +56,36 @@ const KEPT: SignedDuration = SignedDuration::from_hours(24);
 const BACK: i64 = 30;
 const AHEAD: i64 = 2;
 
-/// What this device knows of a calendar whose address it has.
+/// What this device knows of an account whose calendars it reads: one followed by its address, or
+/// every one of a server signed in to.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
-    /// Which calendar it is, so that its address need not be opened to tell.
-    calendar: Option<CalendarId>,
-    /// What its server knows the answer last read by, to be asked for a later one alone.
-    etag: Option<String>,
-    modified: Option<String>,
-    /// A hash of that answer, for a server that keeps neither.
-    held: Option<String>,
-    /// The day what it holds was last taken in, whole.
-    taken: Option<Date>,
-    /// When it was last read.
-    read: Option<Timestamp>,
-    /// When it was last tried, and why it could not be read then.
+    /// When it was last tried, and why nothing of it could be read then.
     tried: Option<Timestamp>,
     problem: Option<String>,
     /// When a process said it would read it.
     reading: Option<Timestamp>,
+    /// Where a server says this person's calendars are listed.
+    home: Option<String>,
+    /// Its calendars, so that its address need not be opened to tell.
+    calendars: BTreeMap<CalendarId, Known>,
+}
+
+/// What this device knows of one calendar it reads.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Known {
+    /// What its server knows what was last read by, to be asked for a later one alone.
+    etag: Option<String>,
+    modified: Option<String>,
+    /// A hash of that, for a server that keeps neither.
+    held: Option<String>,
+    /// The day what it holds was last taken in, whole.
+    taken: Option<Date>,
+    /// When it was last read, and why it could not be since.
+    read: Option<Timestamp>,
+    problem: Option<String>,
     /// When it was found to be followed no more.
     left: Option<Timestamp>,
 }
@@ -89,17 +103,28 @@ impl State {
 
     /// Whether it is to be read by now.
     fn is_due(&self, now: Timestamp) -> bool {
-        !self.is_being_read(now) && !within(self.tried, if self.problem.is_some() { AGAIN } else { EVERY }, now)
+        let failed = self.problem.is_some() || self.calendars.values().any(|known| known.problem.is_some());
+        !self.is_being_read(now) && !within(self.tried, if failed { AGAIN } else { EVERY }, now)
     }
 }
 
-/// A calendar whose address this device has.
+/// An account whose calendars this device reads.
 struct Followed {
     account: Account,
     /// Its state as the store has it, for a write only one of two processes can make.
     kept: Option<Vec<u8>>,
     state: State,
-    id: CalendarId,
+}
+
+/// A calendar to be followed, and what it holds, where that could be read.
+struct New {
+    calendar: Calendar,
+    feed: Option<Feed>,
+}
+
+/// Whether calendars are read by `account`.
+pub(super) fn is_read(account: &Account) -> bool {
+    account.service == SERVICE || keeps_calendars(&account.service)
 }
 
 /// An answer to a calendar's address.
@@ -137,12 +162,12 @@ fn id_of(address: &Url) -> CalendarId {
     calendar_id("ics", public.as_str())
 }
 
-/// Asks `address` for its calendar. `state` is what is known of the last answer. An error never says
+/// Asks `address` for its calendar. `known` is what is known of the last answer. An error never says
 /// the address.
-async fn ask(address: &Url, state: &State) -> Result<Answered> {
+async fn ask(address: &Url, known: &Known) -> Result<Answered> {
     let title = "That calendar";
     let mut request = signin::client(signin::Redirects::Followed)?.get(address.clone()).header("accept", "text/calendar, */*;q=0.1");
-    for (name, value) in [("if-none-match", &state.etag), ("if-modified-since", &state.modified)] {
+    for (name, value) in [("if-none-match", &known.etag), ("if-modified-since", &known.modified)] {
         if let Some(value) = value {
             request = request.header(name, value);
         }
@@ -159,8 +184,8 @@ async fn ask(address: &Url, state: &State) -> Result<Answered> {
     }
 }
 
-/// What `feed` holds, as the calendar `id` says it, its courses' projects those already here by name.
-fn fetched(snapshot: &Snapshot, id: CalendarId, feed: Feed, now: &ZonedDateTime) -> Fetched {
+/// What `feed` holds, as `calendar` says it, its courses' projects those already here by name.
+fn fetched(snapshot: &Snapshot, calendar: &Calendar, feed: Feed, now: &ZonedDateTime) -> Fetched {
     let Feed { mut tasks, blocks, projects, done, .. } = feed;
     let last = snapshot.projects.values().filter(|p| p.parent_id.is_none()).map(|p| p.order.clone()).max();
     let mut orders = OrderKey::run(last.as_ref(), projects.len());
@@ -181,10 +206,10 @@ fn fetched(snapshot: &Snapshot, id: CalendarId, feed: Feed, now: &ZonedDateTime)
         }
     }
     // One done there before it was ever here is nothing to do here.
-    tasks.retain(|told| !done.contains(&told.external_id) || snapshot.tasks.contains_key(&task_id(ExternalProvider::IcsUrl, &told.external_id)));
+    tasks.retain(|told| !done.contains(&told.external_id) || snapshot.tasks.contains_key(&task_id(calendar.provider, &told.external_id)));
     let today = now.date();
     Fetched {
-        source: Source { provider: ExternalProvider::IcsUrl, id: id.to_string(), read_only: true },
+        source: source(calendar),
         projects: new,
         sections: Vec::new(),
         tasks,
@@ -214,10 +239,10 @@ fn brought(edit: &Edit) -> String {
     listed(&counts.into_iter().filter(|(n, _)| *n > 0).map(|(n, noun)| count_line(n, noun)).collect::<Vec<_>>())
 }
 
-/// Has the tasks of a calendar it says are `done` be so here, and says what that changed.
-fn take_done(store: &mut Store, done: &BTreeSet<String>, now: &ZonedDateTime) -> Result<Vec<Edited>> {
+/// Has the tasks of a calendar of `provider` it says are `done` be so here, and says what that changed.
+fn take_done(store: &mut Store, provider: ExternalProvider, done: &BTreeSet<String>, now: &ZonedDateTime) -> Result<Vec<Edited>> {
     let mut changes = Vec::new();
-    for task in done.iter().map(|done| task_id(ExternalProvider::IcsUrl, done)) {
+    for task in done.iter().map(|done| task_id(provider, done)) {
         let snapshot = repaired(store);
         // One done here already, or that repeats, whose next time the calendar will say.
         let open = snapshot.tasks.get(&task).is_some_and(|task| !task.is_deleted() && task.due.as_ref().is_none_or(|due| due.recurrence.is_none()));
@@ -227,6 +252,43 @@ fn take_done(store: &mut Store, done: &BTreeSet<String>, now: &ZonedDateTime) ->
         }
     }
     Ok(changes)
+}
+
+/// Brings what `feed` holds in, as the calendar `id`'s.
+fn take_feed(store: &mut Store, id: CalendarId, feed: Feed, now: &ZonedDateTime) -> Result<Edit> {
+    let done = feed.done.clone();
+    store.load_all_years()?;
+    let snapshot = store.snapshot().0;
+    // Removed while it was asked, on this device or another.
+    let Ok(calendar) = live(&snapshot, id) else { return Ok(Edit::nothing()) };
+    let mut edit = store.take_in(&fetched(&snapshot, calendar, feed, now), now.timestamp())?;
+    edit.changes.extend(take_done(store, calendar.provider, &done, now)?);
+    Ok(edit)
+}
+
+/// The calendar `id`, as the server that has it lists it.
+fn listed_as(id: CalendarId, one: &Listed) -> Calendar {
+    Calendar {
+        id,
+        provider: ExternalProvider::CalDav,
+        name: one.name.clone(),
+        zone: zone_of(one),
+        color: one.colour.as_deref().and_then(Colour::like).map(|colour| colour.name.to_owned()),
+        hidden: false,
+        sets: BTreeSet::new(),
+        deleted_at: None,
+    }
+}
+
+/// The time zone the server says `one` is kept in, where it is one there is.
+fn zone_of(one: &Listed) -> Option<TzName> {
+    one.zone.as_ref().map(TzName::new).filter(|zone| zone.get().is_ok())
+}
+
+/// From when until when a server is asked for events: what is taken in, and a day either way for
+/// whatever clock each is by.
+fn days(now: &ZonedDateTime) -> (Timestamp, Timestamp) {
+    (now.saturating_sub(Span::new().days(BACK + 1)).timestamp(), now.saturating_add(Span::new().years(AHEAD).days(1)).timestamp())
 }
 
 impl Lumenna {
@@ -242,24 +304,21 @@ impl Lumenna {
         Ok(self.store().set_local_value(&format!("{STATE}{account}"), &text)?)
     }
 
-    /// The calendar accounts of this device, each with what is known of it and which calendar it is.
+    /// The accounts of this device whose calendars it reads, each with what is known of it.
     fn feeds(&self) -> Result<Vec<Followed>> {
         let mut feeds = Vec::new();
-        for account in self.accounts()?.into_iter().filter(|account| account.service == SERVICE) {
-            let (kept, state) = self.feed_state(&account.id)?;
+        for account in self.accounts()?.into_iter().filter(is_read) {
+            let (kept, mut state) = self.feed_state(&account.id)?;
             // One handed here by another device is known by its address alone.
-            let id = match state.calendar {
-                Some(id) => id,
-                None => match self.account_secret(&account.id) {
-                    Ok(Secret::Address(text)) => match Url::parse(&text) {
-                        Ok(address) => id_of(&address),
-                        Err(_) => continue,
-                    },
+            if account.service == SERVICE && state.calendars.is_empty() {
+                let Ok(Secret::Address(text)) = self.account_secret(&account.id) else {
                     // Its keychain is shut now, and it is looked at again.
-                    _ => continue,
-                },
-            };
-            feeds.push(Followed { account, kept, state, id });
+                    continue;
+                };
+                let Ok(address) = Url::parse(&text) else { continue };
+                state.calendars.insert(id_of(&address), Known::default());
+            }
+            feeds.push(Followed { account, kept, state });
         }
         Ok(feeds)
     }
@@ -275,11 +334,11 @@ impl Lumenna {
         let id = id_of(&address);
         let now = ZonedDateTime::now();
         let held = self.with(|store| Ok(repaired(store).calendars.remove(&id)))?;
-        let mine = self.feeds()?.into_iter().find(|feed| feed.id == id);
+        let mine = self.feeds()?.into_iter().find(|feed| feed.state.calendars.contains_key(&id));
         if let Some(held) = held.as_ref().filter(|held| held.deleted_at.is_none() && mine.is_some()) {
             return Ok(Change::unchanged(format!("You follow {} already", held.name)));
         }
-        let Answered::Holds { bytes, etag, modified } = ask(&address, &State::default()).await? else {
+        let Answered::Holds { bytes, etag, modified } = ask(&address, &Known::default()).await? else {
             return Err(LumennaError::new("That address did not answer with a calendar."));
         };
         let clock = self.import_clock(&now)?;
@@ -301,60 +360,135 @@ impl Lumenna {
             Some(mine) => mine.account,
             None => self.keep_address(&calendar.name, address.as_str())?,
         };
-        // One write, so that it is never followed without a way to take that back.
-        let (done, held) = (feed.done.clone(), hash(&bytes));
-        let added = self.with(|store| {
-            store.load_all_years()?;
-            let snapshot = store.snapshot().0;
-            let mut edit = follow(&snapshot, calendar);
-            if edit.is_empty() {
-                return Ok(None);
-            }
-            let taken = store.taking_in(&fetched(&snapshot, id, feed.clone(), &now), now.timestamp())?;
-            let what = brought(&taken);
-            let made = taken.changes.iter().filter_map(|change| if let Edited::Project(change) = change { change.after.as_ref().map(|project| project.id) } else { None });
-            let made: BTreeSet<ProjectId> = made.collect();
-            edit.changes.extend(taken.changes);
-            let step = store.apply_recorded_as(&edit, |snapshot| added(snapshot, id, &made, now.timestamp()))?;
-            take_done(store, &done, &now)?;
-            Ok(Some((step, what)))
-        })?;
-        let (edit, what) = match added {
-            Some(added) => added,
-            // Another device follows it already, which is not the person's to take back here.
-            None => (Edit::nothing(), brought(&self.take_feed(id, feed, &now)?)),
-        };
+        let change = self.follow_new(vec![New { calendar, feed: Some(feed) }], &now)?;
         let read = Some(now.timestamp());
-        let known = State { calendar: Some(id), etag, modified, held: Some(held), taken: Some(now.date()), read, tried: read, ..State::default() };
-        self.keep_feed_state(&account.id, &known)?;
+        let known = Known { etag, modified, held: Some(hash(&bytes)), taken: Some(now.date()), read, ..Known::default() };
+        self.keep_feed_state(&account.id, &State { tried: read, calendars: [(id, known)].into(), ..State::default() })?;
         self.note_own_accounts()?;
-        let name = self.with(|store| Ok(live(&repaired(store), id)?.name.clone()))?;
-        let holds = if what.is_empty() { "nothing coming up in it".to_owned() } else { what };
-        let mut change = Change { changed: true, ..Change::announced(format!("Added calendar {name}, {holds}"), &edit) };
-        change.affected.calendars = vec![id.to_string()];
         Ok(change)
     }
 
-    /// Reads the calendar `name` now, whenever it was last read.
+    /// Signs in to a service that keeps calendars, `signing` having every answer, and follows each it
+    /// has.
     ///
     /// # Errors
     ///
-    /// If none is called so, this device has no address for it, or it cannot be read.
+    /// If the service cannot be reached, does not take that name and password or has no calendar, or the
+    /// store cannot be written.
+    pub async fn sign_in_calendars(&self, signing: CalendarSignIn) -> Result<Change> {
+        let service = signing.service()?;
+        let (Some(user), Some(password)) = (signing.user, signing.password) else {
+            return Err(LumennaError::new("signing in takes a name and a password"));
+        };
+        let given = service.server.map(ToOwned::to_owned).or(signing.server).ok_or_else(|| LumennaError::new("signing in takes the server's address"))?;
+        let title = if service.server.is_some() || service.account == "Nextcloud" { service.title } else { "That server" };
+        let server = Server::new(title, &given, &user, &password)?;
+        let home = server.home().await?;
+        let listed = server.calendars(&home).await?;
+        if listed.is_empty() {
+            return Err(LumennaError::new(format!("{title} has no calendars of yours")));
+        }
+
+        let now = ZonedDateTime::now();
+        let clock = self.import_clock(&now)?;
+        let mut new = Vec::new();
+        let mut state = State { tried: Some(now.timestamp()), home: Some(home.to_string()), ..State::default() };
+        let mut notices = Vec::new();
+        for one in listed {
+            let id = calendar_id("caldav", one.at.as_str());
+            let (mut known, mut feed, mut zone) = (Known::default(), None, None);
+            // One that cannot be read now is followed all the same, and tried again.
+            let read = server.holds(&one.at, days(&now).0, days(&now).1).await;
+            match read.and_then(|bytes| Ok((read_as(&bytes, &clock, zone_of(&one).as_ref())?, hash(&bytes)))) {
+                Ok(((read, its), held)) => {
+                    known = Known { etag: one.tag.clone(), held: Some(held), taken: Some(now.date()), read: Some(now.timestamp()), ..known };
+                    (feed, zone) = (Some(read), its);
+                }
+                Err(error) => {
+                    notices.push(format!("{} could not be read yet: {}", one.name, error.message()));
+                    known.problem = Some(error.message().to_owned());
+                }
+            }
+            state.calendars.insert(id, known);
+            new.push(New { calendar: Calendar { zone, ..listed_as(id, &one) }, feed });
+        }
+
+        let at = if service.server.is_some() { user.clone() } else { format!("{user} at {}", dav::server_address(&given)?.host_str().unwrap_or_default()) };
+        let account = self.keep_account(service.account, &at, &Secret::Password { server: given, user, password })?;
+        let mut change = self.follow_new(new, &now)?;
+        self.keep_feed_state(&account.id, &state)?;
+        change.notices.extend(notices);
+        Ok(change)
+    }
+
+    /// Follows what of `new` is not followed yet and brings in what each holds, in one write with the way
+    /// back from it, so that none is ever followed without one.
+    fn follow_new(&self, new: Vec<New>, now: &ZonedDateTime) -> Result<Change> {
+        let ids: Vec<CalendarId> = new.iter().map(|new| new.calendar.id).collect();
+        let (edit, what) = self.with(|store| {
+            store.load_all_years()?;
+            let snapshot = store.snapshot().0;
+            let mut first = Edit::nothing();
+            for new in &new {
+                first.changes.extend(follow(&snapshot, new.calendar.clone()).changes);
+            }
+            let followed: BTreeSet<CalendarId> = first.changes.iter().filter_map(|change| if let Edited::Calendar(change) = change { change.after.as_ref().map(|calendar| calendar.id) } else { None }).collect();
+            // What another device follows already is not the person's to take back here.
+            let (mine, theirs): (Vec<New>, Vec<New>) = new.into_iter().partition(|new| followed.contains(&new.calendar.id));
+            let mut brought_in = Edit::nothing();
+            let mut done = Vec::new();
+            let mut edit = Edit::nothing();
+            if !mine.is_empty() {
+                let read: Vec<(Calendar, Feed)> = mine.into_iter().filter_map(|new| Some((new.calendar, new.feed?))).collect();
+                done.extend(read.iter().map(|(calendar, feed)| (calendar.provider, feed.done.clone())));
+                let next = read.into_iter().map(|(calendar, feed)| move |snapshot: &Snapshot| fetched(snapshot, &calendar, feed, now));
+                edit = store.take_in_recorded(&first, next, now.timestamp(), |snapshot, taken| {
+                    let made = first.changes.iter().chain(&taken.changes).filter_map(|change| if let Edited::Project(change) = change { change.after.as_ref().map(|project| project.id) } else { None });
+                    brought_in.changes.extend(taken.changes.iter().cloned());
+                    added(snapshot, &followed, &made.collect(), now.timestamp())
+                })?;
+            }
+            for (provider, done) in done {
+                take_done(store, provider, &done, now)?;
+            }
+            for New { calendar, feed } in theirs {
+                if let Some(feed) = feed {
+                    brought_in.changes.extend(take_feed(store, calendar.id, feed, now)?.changes);
+                }
+            }
+            Ok((edit, brought(&brought_in)))
+        })?;
+        let said = self.with(|store| {
+            let snapshot = repaired(store);
+            let names: Vec<String> = ids.iter().filter_map(|id| Some(live(&snapshot, *id).ok()?.name.clone())).collect();
+            Ok(format!("Added {} {}", if names.len() == 1 { "calendar" } else { "calendars" }, listed(&names)))
+        })?;
+        let holds = if what.is_empty() { format!("nothing coming up in {}", if ids.len() == 1 { "it" } else { "them" }) } else { what };
+        let mut change = Change { changed: true, ..Change::announced(format!("{said}, {holds}"), &edit) };
+        change.affected.calendars = ids.iter().map(ToString::to_string).collect();
+        Ok(change)
+    }
+
+    /// Reads the calendar `name` now, whenever it was last read, and any other of its account's.
+    ///
+    /// # Errors
+    ///
+    /// If none is called so, this device does not read it, or it cannot be read.
     pub async fn update_calendar(&self, name: &str) -> Result<Change> {
         let (id, name) = self.with(|store| {
             let snapshot = repaired(store);
             let calendar = resolve::calendar(&snapshot, name)?;
             Ok((calendar.id, calendar.name.clone()))
         })?;
-        let Some(feed) = self.feeds()?.into_iter().find(|feed| feed.id == id) else {
+        let Some(feed) = self.feeds()?.into_iter().find(|feed| feed.state.calendars.contains_key(&id)) else {
             return Err(LumennaError::new(format!(
-                "This device does not have {name}'s address: the one it was added on reads it for all of them. To read it here too, choose Use on Another Device there, in Settings, Accounts."
+                "This device does not read {name}: the one it was added on reads it for all of them. To read it here too, choose Use on Another Device there, in Settings, Accounts."
             )));
         };
         let Some((account, state)) = self.about_to_read(feed, lumenna_core::time::now())? else {
             return Ok(Change::unchanged(format!("{name} is being read already")));
         };
-        let edit = self.read_calendar(&account, state, id).await?;
+        let edit = self.read_calendars(&account, state).await?.remove(&id).unwrap_or_else(|| Ok(Edit::nothing()))?;
         let what = brought(&edit);
         Ok(if what.is_empty() { Change::unchanged(format!("{name} is up to date")) } else { Change::announced(format!("Updated {name}, {what} changed"), &edit) })
     }
@@ -369,27 +503,45 @@ impl Lumenna {
         crate::sync::runtime()?.block_on(self.update_calendar(name))
     }
 
-    /// Reads every calendar whose address this device has and whose hour has come, and says whether
-    /// anything is other than it was. One that cannot be read is tried again later, and says why where
-    /// the calendars are listed.
+    /// [`sign_in_calendars`](Self::sign_in_calendars), waited for, off whatever thread draws.
+    ///
+    /// # Errors
+    ///
+    /// As it.
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    pub fn sign_in_calendars_now(&self, signing: CalendarSignIn) -> Result<Change> {
+        crate::sync::runtime()?.block_on(self.sign_in_calendars(signing))
+    }
+
+    /// Reads every calendar this device has the address of or is signed in to whose hour has come, and
+    /// says whether anything is other than it was. One that cannot be read is tried again later, and says
+    /// why where the calendars are listed.
     ///
     /// # Errors
     ///
     /// If the store cannot be read or written.
     pub async fn update_calendars(&self) -> Result<bool> {
         let mut changed = false;
-        for feed in self.feeds()? {
+        for mut feed in self.feeds()? {
             let now = lumenna_core::time::now();
-            let id = feed.id;
-            if !self.with(|store| Ok(live(&repaired(store), id).is_ok()))? {
-                self.leave_calendar(feed, now)?;
+            let snapshot = self.with(|store| Ok(repaired(store)))?;
+            let followed = |id: &CalendarId| live(&snapshot, *id).is_ok();
+            self.leave_calendars(&mut feed, followed, now)?;
+            if feed.account.service == SERVICE && !feed.state.calendars.keys().any(followed) {
+                // An address followed no more is let go of once undoing that is unlikely.
+                if feed.state.calendars.values().all(|known| known.left.is_some_and(|left| now.duration_since(left) >= KEPT)) {
+                    self.take_away_account(&feed.account.id)?;
+                }
                 continue;
             }
-            if !feed.state.is_due(now) && feed.state.left.is_none() {
+            // One followed again is read at once.
+            let is_back = feed.state.calendars.iter().any(|(id, known)| known.left.is_some() && followed(id));
+            if !feed.state.is_due(now) && !(is_back && !feed.state.is_being_read(now)) {
                 continue;
             }
             let Some((account, state)) = self.about_to_read(feed, now)? else { continue };
-            changed |= self.read_calendar(&account, state, id).await.is_ok_and(|edit| !edit.is_empty());
+            let read = self.read_calendars(&account, state).await.unwrap_or_default();
+            changed |= read.into_values().any(|edit| edit.is_ok_and(|edit| !edit.is_empty()));
         }
         Ok(changed)
     }
@@ -406,24 +558,37 @@ impl Lumenna {
 
     /// Says that this process is about to read `feed`; none if another is, or said so first.
     fn about_to_read(&self, feed: Followed, now: Timestamp) -> Result<Option<(Account, State)>> {
-        let Followed { account, kept, mut state, id } = feed;
+        let Followed { account, kept, mut state } = feed;
         if state.is_being_read(now) {
             return Ok(None);
         }
-        (state.calendar, state.reading, state.left) = (Some(id), Some(now), None);
+        state.reading = Some(now);
         let reading = serde_json::to_vec(&state).map_err(|error| LumennaError::new(error.to_string()))?;
         let first = self.store().replace_local_value(&format!("{STATE}{}", account.id), kept.as_deref(), &reading)?;
         Ok(first.then_some((account, state)))
     }
 
-    /// Reads the calendar `id` by `account`, takes in what it holds, and keeps how that went.
-    async fn read_calendar(&self, account: &Account, mut state: State, id: CalendarId) -> Result<Edit> {
-        let read = self.ask_calendar(account, &mut state, id).await;
-        state.tried = Some(lumenna_core::time::now());
-        state.reading = None;
+    /// Reads the calendars of `account`, takes in what each holds, keeps how that went, and gives what it
+    /// changed of each, or why that one could not be read.
+    async fn read_calendars(&self, account: &Account, mut state: State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
+        let read = match self.account_secret(&account.id) {
+            Ok(Secret::Address(address)) => self.read_address(&address, &mut state).await,
+            Ok(Secret::Password { server, user, password }) => match Server::new(&account.service, &server, &user, &password) {
+                Ok(server) => self.read_server(&server, &mut state).await,
+                Err(error) => Err(error),
+            },
+            Ok(_) => Err(LumennaError::new("This device has no address for that calendar.")),
+            Err(error) => Err(error),
+        };
+        let now = Some(lumenna_core::time::now());
+        (state.tried, state.reading) = (now, None);
         state.problem = read.as_ref().err().map(|error| error.message().to_owned());
-        if read.is_ok() {
-            state.read = state.tried;
+        for (id, edit) in read.iter().flatten() {
+            let known = state.calendars.entry(*id).or_default();
+            known.problem = edit.as_ref().err().map(|error| error.message().to_owned());
+            if edit.is_ok() {
+                known.read = now;
+            }
         }
         // Taken away while it was read, there is nothing to keep of it.
         if self.accounts()?.iter().any(|held| held.id == account.id) {
@@ -432,67 +597,116 @@ impl Lumenna {
         read
     }
 
-    async fn ask_calendar(&self, account: &Account, state: &mut State, id: CalendarId) -> Result<Edit> {
-        let Secret::Address(text) = self.account_secret(&account.id)? else {
-            return Err(LumennaError::new("This device has no address for that calendar."));
-        };
-        let address = Url::parse(&text).map_err(|_| LumennaError::new("This device has no address for that calendar."))?;
-        state.calendar = Some(id);
+    /// Reads the one calendar at `address`.
+    async fn read_address(&self, address: &str, state: &mut State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
+        let address = Url::parse(address).map_err(|_| LumennaError::new("This device has no address for that calendar."))?;
+        let id = id_of(&address);
+        let known = state.calendars.entry(id).or_default();
+        known.left = None;
         let now = ZonedDateTime::now();
+        let nothing = Known::default();
+        let read = match ask(&address, if known.taken == Some(now.date()) { known } else { &nothing }).await {
+            Ok(Answered::Holds { bytes, etag, modified }) => self.take_answer(id, known, &bytes, (etag, modified), &now),
+            Ok(Answered::Same) => Ok(Edit::nothing()),
+            Err(error) => Err(error),
+        };
+        Ok([(id, read)].into())
+    }
+
+    /// Reads every calendar of `server` the person has not removed, following any it did not have when it
+    /// was last read.
+    async fn read_server(&self, server: &Server, state: &mut State) -> Result<BTreeMap<CalendarId, Result<Edit>>> {
+        let now = ZonedDateTime::now();
+        let known = state.home.as_deref().and_then(|home| Url::parse(home).ok());
+        let listed = match &known {
+            Some(home) => server.calendars(home).await.ok(),
+            None => None,
+        };
+        // Where they are is asked again where that is not known, or they are there no more.
+        let listed = match listed {
+            Some(listed) => listed,
+            None => {
+                let home = server.home().await?;
+                state.home = Some(home.to_string());
+                server.calendars(&home).await?
+            }
+        };
+        let held = self.with(|store| Ok(repaired(store).calendars))?;
+        let mut read: BTreeMap<CalendarId, Result<Edit>> = BTreeMap::new();
+        // One it no longer has stays as it is, and says so.
+        for id in state.calendars.keys().filter(|id| held.get(id).is_some_and(|calendar| calendar.deleted_at.is_none())) {
+            read.insert(*id, Err(LumennaError::new("the account no longer has it")));
+        }
+        for one in listed {
+            let id = calendar_id("caldav", one.at.as_str());
+            if held.get(&id).is_some_and(|calendar| calendar.deleted_at.is_some()) {
+                continue;
+            }
+            let known = state.calendars.entry(id).or_default();
+            known.left = None;
+            if !held.contains_key(&id) {
+                let zone = zone_of(&one).or_else(|| now.time_zone().iana_name().map(TzName::new));
+                self.with(|store| {
+                    let edit = follow(&store.snapshot().0, Calendar { zone, ..listed_as(id, &one) });
+                    Ok(store.apply(&edit)?)
+                })?;
+            }
+            let is_same = known.taken == Some(now.date()) && known.problem.is_none() && known.etag.is_some() && known.etag == one.tag;
+            let edit = if is_same {
+                Ok(Edit::nothing())
+            } else {
+                match server.holds(&one.at, days(&now).0, days(&now).1).await {
+                    Ok(bytes) => self.take_answer(id, known, &bytes, (one.tag, None), &now),
+                    Err(error) => Err(error),
+                }
+            };
+            read.insert(id, edit);
+        }
+        Ok(read)
+    }
+
+    /// Takes in what the calendar `id` was answered to hold, unless that is what it held, and keeps what
+    /// is `known` of it: what its server `knows` that by.
+    fn take_answer(&self, id: CalendarId, known: &mut Known, bytes: &[u8], knows: (Option<String>, Option<String>), now: &ZonedDateTime) -> Result<Edit> {
+        let held = hash(bytes);
         // What was not taken in then as too old or too far is looked at again each day, though nothing
         // there is other than it was.
-        let today = state.taken == Some(now.date());
-        let nothing = State::default();
-        let Answered::Holds { bytes, etag, modified } = ask(&address, if today { state } else { &nothing }).await? else { return Ok(Edit::nothing()) };
-        let held = hash(&bytes);
-        if today && state.held.as_deref() == Some(held.as_str()) {
-            return Ok(Edit::nothing());
-        }
-        let zone = self.with(|store| Ok(live(&repaired(store), id)?.zone.clone()))?;
-        let (feed, _) = read_as(&bytes, &self.import_clock(&now)?, zone.as_ref())?;
-        let edit = self.take_feed(id, feed, &now)?;
-        (state.etag, state.modified, state.held, state.taken) = (etag, modified, Some(held), Some(now.date()));
+        let is_same = known.taken == Some(now.date()) && known.held.as_ref() == Some(&held);
+        let edit = if is_same {
+            Edit::nothing()
+        } else {
+            let zone = self.with(|store| Ok(live(&repaired(store), id)?.zone.clone()))?;
+            let (feed, _) = read_as(bytes, &self.import_clock(now)?, zone.as_ref())?;
+            self.with(|store| take_feed(store, id, feed, now))?
+        };
+        ((known.etag, known.modified), known.held, known.taken) = (knows, Some(held), Some(now.date()));
         Ok(edit)
     }
 
-    /// Brings what `feed` holds in, as the calendar `id`'s.
-    fn take_feed(&self, id: CalendarId, feed: Feed, now: &ZonedDateTime) -> Result<Edit> {
-        let done = feed.done.clone();
-        self.with(|store| {
-            store.load_all_years()?;
-            let snapshot = store.snapshot().0;
-            // Removed while it was asked, on this device or another.
-            if live(&snapshot, id).is_err() {
-                return Ok(Edit::nothing());
-            }
-            let mut edit = store.take_in(&fetched(&snapshot, id, feed, now), now.timestamp())?;
-            edit.changes.extend(take_done(store, &done, now)?);
-            Ok(edit)
-        })
-    }
-
-    /// Puts away what `feed`, followed no more, brought in that did not go with it, and lets go of its
-    /// address once undoing that is unlikely.
-    fn leave_calendar(&self, feed: Followed, now: Timestamp) -> Result<()> {
-        let Followed { account, state, id, .. } = feed;
+    /// Puts away what the calendars of `feed` not `followed` any more brought in that did not go with
+    /// them, and notes when each was found so.
+    fn leave_calendars(&self, feed: &mut Followed, followed: impl Fn(&CalendarId) -> bool, now: Timestamp) -> Result<()> {
         // One left later than now, a clock put back since, begins its wait again.
-        let waited = state.left.map(|left| now.duration_since(left));
-        let is_over = waited.is_some_and(|waited| waited >= KEPT);
-        if waited.is_some_and(|waited| !waited.is_negative()) && !is_over {
+        let is_new = |known: &Known| known.left.is_none_or(|left| now.duration_since(left).is_negative());
+        let left: Vec<CalendarId> = feed.state.calendars.iter().filter(|(id, known)| !followed(id) && is_new(known)).map(|(id, _)| *id).collect();
+        if left.is_empty() {
             return Ok(());
         }
         self.with(|store| {
             store.load_all_years()?;
-            let changes = emptied(&store.snapshot().0, ExternalProvider::IcsUrl, &id.to_string(), now);
+            let snapshot = store.snapshot().0;
+            let sources: Vec<_> = left.iter().filter_map(|id| snapshot.calendars.get(id)).map(source).collect();
+            let changes = emptied(&snapshot, &sources, now);
             if !changes.is_empty() {
                 store.apply(&Edit { description: String::new(), changes })?;
             }
             Ok(())
         })?;
-        if !is_over {
-            return self.keep_feed_state(&account.id, &State { calendar: Some(id), left: Some(now), ..State::default() });
+        for id in left {
+            feed.state.calendars.insert(id, Known { left: Some(now), ..Known::default() });
         }
-        self.take_away_account(&account.id)?;
+        self.keep_feed_state(&feed.account.id, &feed.state)?;
+        feed.kept = self.feed_state(&feed.account.id)?.0;
         Ok(())
     }
 
@@ -521,21 +735,32 @@ impl Lumenna {
         let now = ZonedDateTime::now();
         let feeds = self.feeds()?;
         for calendar in &mut listed.calendars {
-            let feed = feeds.iter().find(|feed| feed.id.to_string() == calendar.id);
-            calendar.fetched = Some(feed.map_or_else(|| "read by another of your devices".to_owned(), |feed| how_read(&feed.state, &now)));
+            let known = feeds.iter().find_map(|feed| {
+                let (_, known) = feed.state.calendars.iter().find(|(id, _)| id.to_string() == calendar.id)?;
+                Some(how_read(known.read, known.problem.as_ref().or(feed.state.problem.as_ref()), &now))
+            });
+            calendar.fetched = Some(known.unwrap_or_else(|| "read by another of your devices".to_owned()));
         }
         Ok(())
     }
 
-    /// How the calendar whose address the account `id` is was last read, for the list of accounts.
-    pub(super) fn feed_line(&self, id: &str) -> Result<String> {
-        let state = self.feed_state(id)?.1;
-        Ok(if state.left.is_some() { "followed no more".to_owned() } else { how_read(&state, &ZonedDateTime::now()) })
+    /// How what `account` reads was last read, for the list of accounts.
+    pub(super) fn feed_line(&self, account: &Account) -> Result<String> {
+        let state = self.feed_state(&account.id)?.1;
+        let followed: Vec<&Known> = state.calendars.values().filter(|known| known.left.is_none()).collect();
+        let read = how_read(followed.iter().filter_map(|known| known.read).min(), state.problem.as_ref().or(followed.iter().find_map(|known| known.problem.as_ref())), &ZonedDateTime::now());
+        Ok(if account.service != SERVICE {
+            format!("{}, {read}", count_line(followed.len(), "calendar"))
+        } else if followed.is_empty() && !state.calendars.is_empty() {
+            "followed no more".to_owned()
+        } else {
+            read
+        })
     }
 }
 
 /// How a calendar was last read, in words: "read 5 minutes ago", and why not since.
-fn how_read(state: &State, now: &ZonedDateTime) -> String {
+fn how_read(read: Option<Timestamp>, problem: Option<&String>, now: &ZonedDateTime) -> String {
     let ago = |then: Timestamp| {
         let mins = now.timestamp().duration_since(then).as_mins().max(0);
         match mins {
@@ -545,8 +770,8 @@ fn how_read(state: &State, now: &ZonedDateTime) -> String {
             _ => format!("on {}", lumenna_core::time::long_date(then.to_zoned_datetime(now.time_zone().clone()).date())),
         }
     };
-    let read = state.read.map_or_else(|| "not read yet".to_owned(), |read| format!("read {}", ago(read)));
-    match &state.problem {
+    let read = read.map_or_else(|| "not read yet".to_owned(), |read| format!("read {}", ago(read)));
+    match problem {
         Some(problem) => format!("{read}, and not since: {}", problem.trim_end_matches('.')),
         None => read,
     }
@@ -583,7 +808,9 @@ mod tests {
     /// What is answered at a path: a status, headers and a body.
     type Page = (u16, String, String);
 
-    /// A server that publishes calendars, on this device: what it answers each path with, and what it was asked.
+    /// A server that publishes calendars, on this device: what it answers each path with (or a question
+    /// of another method than GET, "propfind /path", a report's with what it asks for), and what it was
+    /// asked.
     #[derive(Clone, Default)]
     struct Publishes {
         pages: Arc<Mutex<BTreeMap<String, Page>>>,
@@ -599,15 +826,32 @@ mod tests {
             tokio::spawn(async move {
                 loop {
                     let (mut stream, _) = listener.accept().await.unwrap();
-                    let mut read = Vec::new();
-                    while !read.ends_with(b"\r\n\r\n") {
+                    let mut read = String::new();
+                    let is_whole = |read: &str| {
+                        read.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                            let length = head.split_once("content-length: ").map_or(0, |(_, rest)| rest.split("\r\n").next().unwrap().parse().unwrap());
+                            body.len() >= length
+                        })
+                    };
+                    while !is_whole(&read) {
                         let mut part = [0; 4096];
                         let count = stream.read(&mut part).await.unwrap();
-                        read.extend_from_slice(&part[..count]);
+                        read += &String::from_utf8(part[..count].to_vec()).unwrap().to_lowercase();
                     }
-                    let asked = String::from_utf8(read).unwrap().to_lowercase();
-                    let path = asked.split(' ').nth(1).unwrap().to_owned();
+                    let asked = read;
+                    let mut words = asked.split(' ');
+                    let (method, path) = (words.next().unwrap(), words.next().unwrap());
+                    let path = match method {
+                        "get" => path.to_owned(),
+                        "report" => format!("report {path} {}", if asked.contains("\"vtodo\"") { "vtodo" } else { "vevent" }),
+                        method => format!("{method} {path}"),
+                    };
+                    // Kim signs in with "secret", where it is a server people sign in to.
+                    let let_in = method == "get" || asked.contains("authorization: basic a2ltonnly3jlda==");
                     let (mut status, headers, mut body) = serving.pages.lock().unwrap().get(&path).cloned().unwrap_or((404, String::new(), String::new()));
+                    if !let_in {
+                        (status, body) = (401, String::new());
+                    }
                     let tag = headers.split_once("ETag: ").map(|(_, tag)| tag.trim().to_lowercase());
                     if tag.is_some_and(|tag| asked.contains(&format!("if-none-match: {tag}"))) {
                         (status, body) = (304, String::new());
@@ -651,11 +895,12 @@ mod tests {
         lumenna.list_calendar(calendar).unwrap().rows.into_iter().map(|row| row.title).collect()
     }
 
-    /// Has it be as long ago as `by` that the one calendar of this device was read.
+    /// Has it be as long ago as `by` that the calendars of this device's one account were read.
     fn age(lumenna: &Lumenna, by: SignedDuration) {
         let Followed { account, mut state, .. } = lumenna.feeds().unwrap().remove(0);
-        for then in [&mut state.read, &mut state.tried, &mut state.left] {
-            *then = then.map(|then| then - by);
+        state.tried = state.tried.map(|then| then - by);
+        for known in state.calendars.values_mut() {
+            (known.read, known.left) = (known.read.map(|then| then - by), known.left.map(|then| then - by));
         }
         lumenna.keep_feed_state(&account.id, &state).unwrap();
     }
@@ -857,14 +1102,17 @@ mod tests {
         let at = server.has("/a.ics", 200, "ETag: \"1\"\r\n", &published("Work", &["Standup"]));
         lumenna.add_calendar(&at).await.unwrap();
         // As yesterday left it, the event not yet near.
-        let id = lumenna.feeds().unwrap()[0].id.to_string();
         lumenna.with(|store| {
-            let changes = emptied(&store.snapshot().0, ExternalProvider::IcsUrl, &id, lumenna_core::time::now());
+            let snapshot = store.snapshot().0;
+            let sources: Vec<_> = snapshot.calendars.values().map(source).collect();
+            let changes = emptied(&snapshot, &sources, lumenna_core::time::now());
             Ok(store.apply(&Edit { description: String::new(), changes })?)
         })
         .unwrap();
         let Followed { account, mut state, .. } = lumenna.feeds().unwrap().remove(0);
-        state.taken = state.taken.map(|day| day.yesterday().unwrap());
+        for known in state.calendars.values_mut() {
+            known.taken = known.taken.map(|day| day.yesterday().unwrap());
+        }
         lumenna.keep_feed_state(&account.id, &state).unwrap();
         age(&lumenna, EVERY);
         assert!(lumenna.update_calendars().await.unwrap());
@@ -1010,5 +1258,162 @@ mod tests {
         assert!(lumenna.recolour_calendar("Office", Some("mud".to_owned())).is_err() && lumenna.rename_calendar("Office", " ").is_err());
         let listed = lumenna.list_calendars().unwrap();
         assert_eq!((listed.calendars[1].name.as_str(), listed.calendars[1].colour.as_deref()), ("Office", Some("teal")));
+    }
+
+    /// A calendar of a CalDAV server: where it is, its name, and its tag.
+    type Kept<'a> = (&'a str, &'a str, &'a str);
+
+    impl Publishes {
+        /// Has it be a CalDAV server with `calendars`, as iCloud has one: the person is where it says, and
+        /// their calendars somewhere else again.
+        fn keeps(&self, calendars: &[Kept<'_>]) {
+            let said = |href: &str, props: &str| format!("<response><href>{href}</href><propstat><prop>{props}</prop><status>HTTP/1.1 200 OK</status></propstat></response>");
+            let all = |said: &str| format!("<?xml version=\"1.0\"?><multistatus xmlns=\"DAV:\" xmlns:C=\"urn:ietf:params:xml:ns:caldav\">{said}</multistatus>");
+            self.has("propfind /.well-known/caldav", 301, "Location: /dav/\r\n", "");
+            self.has("propfind /dav/", 207, "", &all(&said("/dav/", "<current-user-principal><href>/people/kim/</href></current-user-principal>")));
+            self.has("propfind /people/kim/", 207, "", &all(&said("/people/kim/", &format!("<C:calendar-home-set><href>{}/home/</href></C:calendar-home-set>", self.at))));
+            let mut listed = said("/home/", "<resourcetype><collection/></resourcetype>");
+            listed += &said("/home/inbox/", "<resourcetype><collection/><C:schedule-inbox/></resourcetype>");
+            listed += &said("/home/people/", "<resourcetype><collection/><C:calendar/></resourcetype><C:supported-calendar-component-set><C:comp name=\"VJOURNAL\"/></C:supported-calendar-component-set>");
+            for (at, name, tag) in calendars {
+                listed += &said(at, &format!(
+                    "<resourcetype><collection/><C:calendar/></resourcetype><displayname>{name}</displayname><getctag>{tag}</getctag><calendar-color>#FF2968FF</calendar-color><C:supported-calendar-component-set><C:comp name=\"VEVENT\"/></C:supported-calendar-component-set>"
+                ));
+            }
+            self.has("propfind /home/", 207, "", &all(&listed));
+        }
+
+        /// What the calendar `at` holds: an event tomorrow of each of `titles`.
+        fn holds(&self, at: &str, titles: &[&str]) {
+            let one = |title: &&str| format!("<response><href>{at}{title}.ics</href><propstat><prop><c:calendar-data xmlns:c=\"urn:ietf:params:xml:ns:caldav\">{}</c:calendar-data></prop><status>HTTP/1.1 200 OK</status></propstat></response>", published("", &[title]).replace('\r', "&#13;"));
+            let all: String = titles.iter().map(one).collect();
+            self.has(&format!("report {at} vevent"), 207, "", &format!("<multistatus xmlns=\"DAV:\">{all}</multistatus>"));
+            self.has(&format!("report {at} vtodo"), 207, "", "<multistatus xmlns=\"DAV:\"/>");
+        }
+
+        fn signing(&self, password: &str) -> CalendarSignIn {
+            CalendarSignIn { server: Some(self.at.clone()), user: Some("kim".to_owned()), password: Some(password.to_owned()), ..CalendarSignIn::to("caldav").unwrap() }
+        }
+    }
+
+    fn calendars(lumenna: &Lumenna) -> Vec<String> {
+        lumenna.list_calendars().unwrap().calendars.into_iter().map(|calendar| calendar.name).collect()
+    }
+
+    #[tokio::test]
+    async fn signing_in_follows_every_calendar_there_is_and_undone_none_of_them() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        server.keeps(&[("/home/work/", "Work", "1"), ("/home/own/", "Home &amp; family", "1")]);
+        server.holds("/home/work/", &["Standup", "Dinner"]);
+        server.holds("/home/own/", &["Dinner"]);
+        let refused = lumenna.sign_in_calendars(server.signing("wrong")).await.unwrap_err();
+        assert!(refused.message().contains("did not take that name and password") && !refused.message().contains("wrong"), "{}", refused.message());
+        assert!(calendars(&lumenna).is_empty() && lumenna.accounts().unwrap().is_empty());
+
+        let added = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        // A meeting in both is one.
+        assert_eq!((added.announcement.as_str(), added.notices.len()), ("Added calendars Work and Home & family, 2 events", 0));
+        assert_eq!(calendars(&lumenna), ["Home & family", "Work"]);
+        assert_eq!((titles(&lumenna, "Work"), titles(&lumenna, "Home & family")), (vec!["Dinner".to_owned(), "Standup".to_owned()], vec!["Dinner".to_owned()]));
+        let accounts = lumenna.account_list().unwrap().accounts;
+        assert!(accounts[0].line.starts_with("CalDAV (kim at 127.0.0.1), added") && accounts[0].line.ends_with("2 calendars, read just now"), "{}", accounts[0].line);
+        lumenna
+            .with(|store| {
+                let snapshot = repaired(store);
+                assert!(snapshot.calendars.values().all(|calendar| calendar.color.as_deref() == Some("pink")));
+                Ok(())
+            })
+            .unwrap();
+
+        let blocks = || lumenna.with(|store| Ok(store.snapshot().0.series.values().filter(|series| series.deleted_at.is_none()).count())).unwrap();
+        lumenna.undo().unwrap();
+        assert_eq!((calendars(&lumenna).len(), blocks()), (0, 0));
+        lumenna.redo().unwrap();
+        assert_eq!((calendars(&lumenna).len(), blocks()), (2, 2));
+        // Signed in to again, it is the same account, and its password the new one.
+        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        assert_eq!((lumenna.accounts().unwrap().len(), calendars(&lumenna).len()), (1, 2));
+    }
+
+    #[tokio::test]
+    async fn an_account_is_read_again_each_hour_for_what_changed_and_what_was_made_there_since() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        server.keeps(&[("/home/work/", "Work", "1"), ("/home/own/", "Home", "1")]);
+        server.holds("/home/work/", &["Standup"]);
+        server.holds("/home/own/", &["Dinner"]);
+        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        server.asked();
+        assert!(!lumenna.update_calendars().await.unwrap() && server.asked().is_empty());
+        age(&lumenna, EVERY);
+        assert!(!lumenna.update_calendars().await.unwrap());
+        assert_eq!(server.asked(), ["propfind /home/ 207"], "their tags say nothing changed");
+
+        // One of three changed, one is new, and one the person removed stays removed.
+        let remove = lumenna.actions_of(Subject::Calendar, "Home").unwrap().into_iter().find(|action| action.kind == ActionKind::Delete).unwrap();
+        lumenna.act(remove, Answer::Yes).unwrap();
+        server.keeps(&[("/home/work/", "Work", "2"), ("/home/own/", "Home", "2"), ("/home/club/", "Club", "1")]);
+        server.holds("/home/work/", &["Standup", "Lunch"]);
+        server.holds("/home/club/", &["Chess"]);
+        age(&lumenna, EVERY);
+        assert!(lumenna.update_calendars().await.unwrap());
+        assert_eq!((calendars(&lumenna), titles(&lumenna, "Work").len(), titles(&lumenna, "Club").len()), (vec!["Club".to_owned(), "Work".to_owned()], 2, 1));
+        assert!(!server.asked().iter().any(|asked| asked.contains("/home/own/")));
+
+        // One that cannot be read holds up none of the others, and one no longer there stays, saying so.
+        server.keeps(&[("/home/work/", "Work", "3")]);
+        server.has("report /home/work/ vevent", 500, "", "");
+        age(&lumenna, EVERY);
+        assert!(!lumenna.update_calendars().await.unwrap());
+        let said: Vec<String> = lumenna.list_calendars().unwrap().calendars.into_iter().map(|calendar| calendar.fetched.unwrap()).collect();
+        assert!(said[0].ends_with("not since: the account no longer has it") && said[1].contains("could not be reached"), "{said:?}");
+        assert_eq!((titles(&lumenna, "Work").len(), titles(&lumenna, "Club").len()), (2, 1));
+        // Tried again sooner, it is asked though its tag is the one it had then.
+        server.holds("/home/work/", &["Standup"]);
+        age(&lumenna, AGAIN);
+        assert!(lumenna.update_calendars().await.unwrap());
+        assert_eq!(titles(&lumenna, "Work"), ["Standup"]);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_answers_in_part_or_not_as_one_changes_nothing() {
+        let (_dir, lumenna) = open_store();
+        let server = Publishes::open().await;
+        let refused = lumenna.sign_in_calendars(server.signing("secret")).await.unwrap_err();
+        assert!(refused.message().contains("keeps no calendars at that address"), "{}", refused.message());
+        server.keeps(&[("/home/work/", "Work", "1")]);
+        server.holds("/home/work/", &["Standup", "Lunch"]);
+        lumenna.sign_in_calendars(server.signing("secret")).await.unwrap();
+        server.keeps(&[("/home/work/", "Work", "2")]);
+        let (_, _, whole) = server.pages.lock().unwrap()["report /home/work/ vevent"].clone();
+        let half = whole.replacen("200 OK", "500 Oops", 1);
+        for body in [half.as_str(), &whole[..whole.len() - 40], "<html>Sign in</html>"] {
+            server.has("report /home/work/ vevent", 207, "", body);
+            age(&lumenna, EVERY);
+            assert!(!lumenna.update_calendars().await.unwrap());
+            assert_eq!(titles(&lumenna, "Work").len(), 2);
+            assert!(lumenna.list_calendars().unwrap().calendars[0].fetched.as_ref().unwrap().contains("not since"));
+        }
+    }
+
+    /// Run against a real server where `LUMENNA_TEST_CALDAV` says one, an account of its own made for it:
+    /// "<address> <user> <password>".
+    #[tokio::test]
+    async fn a_real_server_is_signed_in_to_and_read_again() {
+        let Ok(given) = std::env::var("LUMENNA_TEST_CALDAV") else { return };
+        let [at, user, password] = given.split(' ').map(|part| Some(part.to_owned())).collect::<Vec<_>>().try_into().unwrap();
+        let (_dir, lumenna) = open_store();
+        let signing = CalendarSignIn { server: at, user, password: Some("wrong".to_owned()), ..CalendarSignIn::to("caldav").unwrap() };
+        let refused = lumenna.sign_in_calendars(signing.clone()).await.unwrap_err();
+        assert!(refused.message().contains("did not take that name and password"), "{}", refused.message());
+        let added = lumenna.sign_in_calendars(CalendarSignIn { password, ..signing }).await.unwrap();
+        println!("{}; {:?}", added.announcement, added.notices);
+        for calendar in calendars(&lumenna) {
+            println!("{calendar}: {:?}", titles(&lumenna, &calendar));
+        }
+        age(&lumenna, EVERY);
+        assert!(!lumenna.update_calendars().await.unwrap());
+        assert!(lumenna.list_calendars().unwrap().calendars.iter().all(|calendar| calendar.fetched.as_deref() == Some("read just now")));
     }
 }

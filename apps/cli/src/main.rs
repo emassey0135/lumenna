@@ -32,6 +32,7 @@ mod render;
 mod service;
 
 use lumenna_host::ActionKind;
+use lumenna_records::calendar_accounts::CalendarSignIn;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -1152,6 +1153,21 @@ pub(crate) enum CalendarCommand {
         /// shell's history see it, and typed when it is asked for.
         address: Option<String>,
     },
+    /// Sign in to a service that keeps calendars, and follow every one you have there: icloud,
+    /// fastmail, nextcloud, or caldav for any other server.
+    ///
+    /// Asks for what it needs that is not given here, and always for the password, or reads it from
+    /// standard input. It is kept sealed on this device alone.
+    SignIn {
+        /// The service: icloud, fastmail, nextcloud or caldav.
+        service: String,
+        /// Where the server is, for nextcloud and caldav.
+        #[arg(long)]
+        server: Option<String>,
+        /// Who signs in.
+        #[arg(long)]
+        user: Option<String>,
+    },
     /// List the calendars you follow.
     List,
     /// List what is coming in one.
@@ -1735,8 +1751,16 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::Calendar(command) => match command {
             CalendarCommand::Add { address } => {
                 let action = lumenna_records::calendars::add();
-                let text = address.clone().map_or_else(|| typed_for(&action, false), Ok)?;
+                let text = address.clone().map_or_else(|| typed_for(&action.question, false), Ok)?;
                 Response::new(profile.act_online_now(action, Answer::Text { text })?)
+            }
+            CalendarCommand::SignIn { service, server, user } => {
+                let mut signing = CalendarSignIn { server: server.clone(), user: user.clone(), ..CalendarSignIn::to(service)? };
+                while let Some(question) = signing.question() {
+                    let text = typed_for(&question, signing.asks_a_secret())?;
+                    signing = signing.answered(&text)?;
+                }
+                Response::new(profile.sign_in_calendars_now(signing)?)
             }
             CalendarCommand::List => Response::new(profile.list_calendars()?),
             CalendarCommand::Events { name } => Response::new(profile.list_calendar(name)?),
@@ -2017,7 +2041,7 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
             AccountCommand::List => Response::new(profile.account_list()?),
             AccountCommand::Add { service } => {
                 let action = profile.importing_from(service)?;
-                let text = typed_for(&action, true)?;
+                let text = typed_for(&action.question, true)?;
                 Response::new(profile.act_online_now(action, Answer::Text { text })?)
             }
             AccountCommand::Import { account } => Response::new(profile.act_online_now(profile.importing_again(account)?, Answer::Yes)?),
@@ -2350,9 +2374,9 @@ fn confirmed(actions: &[lumenna_host::Action], kind: ActionKind, yes: bool, stri
 
 /// What answers `action`, which asks for something secret: typed at the terminal without showing, or
 /// the first line of standard input. Never an argument, which other programs can read.
-fn typed_for(action: &lumenna_host::Action, secret: bool) -> Result<String> {
+fn typed_for(question: &lumenna_host::Question, secret: bool) -> Result<String> {
     use std::io::IsTerminal;
-    let lumenna_host::Question::Text { label, hint, .. } = &action.question else { return Ok(String::new()) };
+    let lumenna_host::Question::Text { label, hint, .. } = question else { return Ok(String::new()) };
     if std::io::stdin().is_terminal() {
         if secret {
             return Ok(rpassword::prompt_password(format!("{hint} {label}: "))?);

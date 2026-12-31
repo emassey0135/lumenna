@@ -1629,6 +1629,8 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::Hide => &[&["calendar", "hide", "Work"]],
         K::Show => &[&["calendar", "show", "Work"]],
         K::ShowOnly => &[&["calendar", "show-only", "Work"], &["calendar", "show-only"]],
+        // No server is asked: none is there.
+        K::SignIn => &[&["calendar", "sign-in", "caldav", "--server", "http://dav.example.com", "--user", "kim"]],
         K::Sets => &[&["calendar", "sets", "Work", "Office, Travel"], &["calendar", "sets", "Work"]],
         K::Update => &[
             &["calendar", "add", "not an address"],
@@ -1767,7 +1769,7 @@ fn every_action_the_app_offers_has_a_command_that_does_it() {
         K::Replan, K::PlanDay, K::Expand, K::Collapse, K::Skip, K::Unskip, K::DeliverOn, K::TimeZone,
         K::ErasePermanently, K::EraseEverythingDeleted, K::ShowDay, K::Join, K::OpenPlace, K::Duplicate,
         K::SaveAsTemplate, K::NewFromTemplate, K::ImportFrom, K::HandOver, K::Hide, K::Show,
-        K::ShowOnly, K::Sets, K::Update,
+        K::ShowOnly, K::Sets, K::Update, K::SignIn,
     ];
     let seeded = Seeded::new();
     for kind in kinds {

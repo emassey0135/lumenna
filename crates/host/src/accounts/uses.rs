@@ -52,7 +52,7 @@ impl Lumenna {
     pub fn account_list(&self) -> Result<AccountList> {
         let mut accounts = Vec::new();
         for account in self.accounts()? {
-            let about = if account.service == lumenna_records::accounts::CALENDAR { Some(self.feed_line(&account.id)?) } else { None };
+            let about = if super::feeds::is_read(&account) { Some(self.feed_line(&account)?) } else { None };
             accounts.push((account, about));
         }
         let me = crate::sync::this_node(&self.shared())?;
@@ -189,14 +189,16 @@ impl Lumenna {
     }
 
     /// Keeps `secret` for `service` as `name`: in place of the one this device has of that name, if any.
-    fn keep_account(&self, service: &str, name: &str, secret: &Secret) -> Result<()> {
-        match self.accounts()?.into_iter().find(|account| account.service == service && account.name == name) {
-            Some(account) => self.replace_account_secret(&account.id, secret)?,
-            None => {
-                self.add_account(service, name, secret)?;
+    pub(super) fn keep_account(&self, service: &str, name: &str, secret: &Secret) -> Result<Account> {
+        let account = match self.accounts()?.into_iter().find(|account| account.service == service && account.name == name) {
+            Some(account) => {
+                self.replace_account_secret(&account.id, secret)?;
+                account
             }
-        }
-        self.note_own_accounts()
+            None => self.add_account(service, name, secret)?,
+        };
+        self.note_own_accounts()?;
+        Ok(account)
     }
 
     /// Says in this device's own entry of the device list what it signs in with, where it is listed.
@@ -280,7 +282,7 @@ impl Lumenna {
             self.keep_address(&parcel.name, address)?;
             return self.note_own_accounts();
         }
-        self.keep_account(&parcel.service, &parcel.name, &parcel.secret)
+        self.keep_account(&parcel.service, &parcel.name, &parcel.secret).map(|_| ())
     }
 
     /// The account `id` as it is handed over.

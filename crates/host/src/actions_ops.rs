@@ -275,6 +275,8 @@ impl Lumenna {
             (S::Filter, K::MoveDown) => self.reorder_filter(target, Direction::Down),
             (S::Filter, K::Delete) => self.delete_filter(target),
             (S::Calendar, K::Rename) => self.rename_calendar(target, &answer_text(&answer)?),
+            // What it asks for goes with `sign_in_calendars`, once it is all answered.
+            (S::Calendar, K::SignIn) => Err(LumennaError::new("signing in takes the service, who signs in and a password")),
             (S::Calendar, K::Sets) => self.put_calendar_in_sets(target, &answer_text(&answer)?),
             (S::Calendar, K::Hide) => self.hide_calendar(target, true),
             // The heading's shows every one.

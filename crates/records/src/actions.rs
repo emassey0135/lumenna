@@ -199,6 +199,9 @@ pub enum ActionKind {
     /// Ask where a calendar is fetched from for what it holds now, which runs where the network's
     /// requests do.
     Update,
+    /// Sign in to a service that keeps calendars, picked: the Calendars heading's, which the
+    /// questions of `calendar_accounts` follow.
+    SignIn,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.

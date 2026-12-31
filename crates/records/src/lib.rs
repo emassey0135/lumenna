@@ -16,6 +16,7 @@ pub mod actions;
 pub mod assistant;
 pub mod automation;
 pub mod background;
+pub mod calendar_accounts;
 pub mod calendars;
 pub mod choices;
 pub mod claude_desktop;

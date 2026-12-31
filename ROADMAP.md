@@ -53,7 +53,10 @@ Done, but for what needs files or accounts of other companies' apps:
 
 - **Calendar import**, read-only first (so the planner knows about real meetings). A published
   calendar is followed by its address already, on every platform (`lum calendar add`), its tasks and
-  Canvas's assignments made tasks; the browser reads only one whose server allows it. Next, in this order:
+  Canvas's assignments made tasks; the browser reads only one whose server allows it. So are those of
+  a CalDAV account signed in to with an app password (iCloud, Fastmail, Nextcloud, any other server:
+  `lum calendar sign-in`), tried against Radicale and Nextcloud; iCloud's and Fastmail's own servers
+  need trying with a real account. Next, in this order:
   - A whole `.ics` file imports already (`crates/import`'s `ics`), but its fixtures are written by
     hand: check one Google Calendar exported, an invitation of Outlook's and of Apple's, and one
     called off.
@@ -64,7 +67,7 @@ Done, but for what needs files or accounts of other companies' apps:
     copied once and are Lumenna's from then on, on every device (keeping a list in step: 6). Expect
     no subtasks, sections or tags, which EventKit is not known to give; check when building, and
     say what is left out.
-  - CalDAV, Google and Exchange accounts, signed in to on one device and handed to others, which the
+  - Google and Exchange accounts, signed in to on one device and handed to others, which the
     accounts page does already for what is typed (`lumenna_host::accounts`).
   - **The sign-in in a browser**, with the first service registered that needs one: `Turn::opening`
     with a way back: ASWebAuthenticationSession on the Apple apps, a Custom Tab and an intent on

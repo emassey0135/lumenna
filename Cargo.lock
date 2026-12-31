@@ -2978,6 +2978,7 @@ dependencies = [
  "lumenna-store",
  "lumenna-sync",
  "n0-future",
+ "quick-xml",
  "reqwest",
  "ring",
  "rustls",

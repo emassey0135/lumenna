@@ -1100,7 +1100,7 @@ fn an_account_is_added_from_its_page_the_token_asked_for_and_a_refusal_staying_i
     app.send(Event::Settings(SettingsEvent::Open));
     let shown = page(&app, "accounts");
     assert_eq!(shown.lines, ["This device signs in with nothing."]);
-    assert_eq!(shown.offered.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["Import from Todoist"]);
+    assert_eq!(shown.offered.iter().map(|o| o.title.as_str()).collect::<Vec<_>>(), ["Import from Todoist", "Add Calendar Account"]);
     app.network();
     app.send(Event::ActOn(ActingOn::Settings, shown.offered[0].clone()));
     let asking = app.view().asking.expect("it asks for the token");
@@ -1146,6 +1146,38 @@ fn published() -> String {
         write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
     });
     at
+}
+
+#[test]
+fn signing_in_to_a_calendar_service_asks_a_thing_at_a_time_and_hides_the_password() {
+    let mut app = App::new();
+    app.send(Event::Settings(SettingsEvent::Open));
+    let offered = page(&app, "accounts").offered.into_iter().find(|offered| offered.title == "Add Calendar Account").unwrap();
+    app.network();
+    app.send(Event::ActOn(ActingOn::Settings, offered));
+    let choices = app.view().asking.and_then(|asking| asking.choices).expect("it asks which service");
+    assert_eq!(choices.choices.iter().map(|choice| choice.title.as_str()).collect::<Vec<_>>(), ["iCloud", "Fastmail", "Nextcloud", "Another CalDAV Server"]);
+    app.send(Event::Answer(Answer::Picked { id: "nextcloud".to_owned(), length: None }));
+    let typed = |app: &mut App, text: &str| {
+        let asking = app.view().asking.expect("something is asked");
+        let Question::Text { label, .. } = &asking.question else { panic!("{:?}", asking.question) };
+        let shell = app.send(Event::Answer(Answer::Text { text: text.to_owned() }));
+        (label.clone(), asking.secret, said(&shell).join(" "))
+    };
+    assert_eq!(typed(&mut app, "http://cloud.example.com").0, "Server address");
+    assert_eq!(typed(&mut app, " "), ("User name".to_owned(), false, String::new()));
+    assert_eq!(app.view().asking.unwrap().refusal.as_deref(), Some("Type the user name"));
+    typed(&mut app, "kim");
+    assert_eq!(typed(&mut app, "secret"), ("App password".to_owned(), true, "Asking Nextcloud for your calendars".to_owned()));
+
+    let mut asked = app.network();
+    let (id, NetworkRequest::SignIn(signing)) = asked.remove(0) else { panic!("{asked:?}") };
+    assert!(!format!("{signing:?}").contains("secret"));
+    // One not on this network is never sent a password over http.
+    let refused = Lumenna::open(app.profile.to_str().unwrap()).unwrap().sign_in_calendars_now(*signing).unwrap_err();
+    app.answer_network(id, NetworkAnswer::Acted(Box::new(Err(refused.message().to_owned()))));
+    let asking = app.view().asking.expect("refused, it stays");
+    assert!(asking.refusal.unwrap().contains("over https alone") && asking.typed.is_none() && asking.secret);
 }
 
 #[test]

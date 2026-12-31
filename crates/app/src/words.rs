@@ -768,6 +768,7 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::ShowOnly => "Show Only a Set",
         K::Sets => "Sets",
         K::Update => "Update Now",
+        K::SignIn => "Add Calendar Account",
     };
     title.to_owned()
 }
@@ -786,7 +787,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::EraseEverythingDeleted, K::ShowDay, K::MarkReviewed, K::ReviewEvery, K::Reconsider, K::OpenProject,
         K::Energy, K::CheckIn,
         K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share, K::Duplicate, K::SaveAsTemplate, K::NewFromTemplate,
-        K::ImportFrom, K::HandOver, K::Hide, K::Show, K::ShowOnly, K::Sets, K::Update,
+        K::ImportFrom, K::HandOver, K::Hide, K::Show, K::ShowOnly, K::Sets, K::Update, K::SignIn,
     ]
 };
 

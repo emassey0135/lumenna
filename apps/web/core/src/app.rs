@@ -273,6 +273,11 @@ impl Runner {
                 self.store.tick();
                 NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
             }
+            NetworkRequest::SignIn(signing) => {
+                let done = self.lumenna.sign_in_calendars(*signing).await;
+                self.store.tick();
+                NetworkAnswer::Acted(Box::new(done.map_err(|error| error.message().to_owned())))
+            }
             // Taken as they were asked.
             NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
         };

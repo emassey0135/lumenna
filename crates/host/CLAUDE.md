@@ -25,9 +25,16 @@ sign-in. No import and no calendar keeps one of its own, or asks a service witho
   only one can make. The identifier of the calendar leaves out a name and password in the address.
   One followed no more is let go of a day later, so that undoing its removal asks for nothing.
   Adding one is put on the undo history as the opposite of removing it (`calendars::added`,
-  `Store::apply_recorded_as`), so that undone it can be followed again.
+  `Store::take_in_recorded`), so that undone it can be followed again.
+  **An account can hold many calendars** (`State::calendars`, each `Known` by itself): one that cannot be
+  read holds up no other, and one the server lists no more stays, saying so. What a server sends is taken
+  only whole: an answer cut short, or with one event it could not give, would have the rest look removed.
+  Following several is one write and one undo (`Store::take_in_recorded`).
   An address holds no sign-in, so it alone is sent on where it is redirected (`Redirects::Followed`),
   never from https to http.
+- **A password goes only over https, or to a server on the person's own network** (`dav.rs`), wherever the
+  server sends the question on to. `LUMENNA_TEST_CALDAV="<address> <user> <password>"` runs the one test
+  against a real server, in a container.
 - **What asks a service first runs apart from the store's thread** (`act_online`): the answer is fetched
   with nothing held, then taken in as one edit. An account is kept only once its service took it.
 - **Where that key is, is said beside it** (`accounts-key`): the platform's keychain (`keychain.rs`:

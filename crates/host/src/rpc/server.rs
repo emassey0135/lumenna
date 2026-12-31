@@ -131,6 +131,7 @@ const TAKES: &[(&str, &[&str])] = &[
     ("calendar.list", &[]),
     ("calendar.events", &["name"]),
     ("calendar.add", &["address"]),
+    ("calendar.sign_in", &["service", "server", "user", "password"]),
     ("calendar.update", &["name"]),
     ("calendar.rename", &["name", "to"]),
     ("calendar.colour", &["name", "colour"]),
@@ -756,6 +757,13 @@ fn answer(server: &Server, method: &str, params: &Value) -> Answer {
         "calendar.list" => Response::new(l.list_calendars()?),
         "calendar.events" => Response::new(l.list_calendar(&name()?)?),
         "calendar.add" => Response::new(l.act_online_now(lumenna_records::calendars::add(), crate::Answer::Text { text: text_of(params, "address")? })?),
+        // `server` for a service that is not in one place: nextcloud, caldav.
+        "calendar.sign_in" => {
+            let mut signing = lumenna_records::calendar_accounts::CalendarSignIn::to(&text_of(params, "service")?)?;
+            signing.server = maybe_text(params, "server")?;
+            (signing.user, signing.password) = (Some(text_of(params, "user")?), Some(text_of(params, "password")?));
+            Response::new(l.sign_in_calendars_now(signing)?)
+        }
         "calendar.update" => Response::new(l.update_calendar_now(&name()?)?),
         "calendar.rename" => Response::new(l.rename_calendar(&name()?, &text_of(params, "to")?)?),
         "calendar.colour" => Response::new(l.recolour_calendar(&name()?, colour(params)?)?),

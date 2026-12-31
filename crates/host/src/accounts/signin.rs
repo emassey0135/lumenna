@@ -392,7 +392,7 @@ impl Lumenna {
         loop {
             let (was, secret) = self.account_as_kept(id, &service.title)?;
             let grant = match secret {
-                Secret::Token(token) | Secret::Address(token) => return Ok(token),
+                Secret::Token(token) | Secret::Address(token) | Secret::Password { password: token, .. } => return Ok(token),
                 Secret::SignIn(grant) if !ends(&grant, AHEAD) => return Ok(grant.access),
                 Secret::SignIn(grant) => grant,
             };

@@ -9,6 +9,7 @@ use crux_core::capability::Operation;
 use crux_core::Command;
 use crux_core::render::render;
 use lumenna_records::{Action, Answer, Change, LumennaError, PairBy, PairingNote, PairingWords};
+use lumenna_records::calendar_accounts::CalendarSignIn;
 use lumenna_records::fields::{pairing_match, pairing_note};
 use lumenna_records::types::DeviceList;
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,8 @@ pub enum NetworkRequest {
         /// What it was answered.
         answer: Answer,
     },
+    /// Sign in to a service that keeps calendars, and follow them. Answered as [`Act`](Self::Act) is.
+    SignIn(Box<CalendarSignIn>),
 }
 
 /// What the network answered.

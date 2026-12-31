@@ -1332,20 +1332,32 @@ impl Store {
         })
     }
 
-    /// Writes `edit`, which a person did but which a source partly says, with what `step` makes of the
-    /// store as that leaves it as the entry on their undo history: what taking it back is, where that is
-    /// not only its other side. Returns the entry.
+    /// Writes `first`, which a person did, then takes in each thing `next` makes of the store as the one
+    /// before left it, all in one write, with what `step` makes of the store at the end, given what was
+    /// taken in, as the entry on their undo history: what taking it back is, where that is not only its
+    /// other side. Returns the entry.
     ///
     /// # Errors
     ///
-    /// If the edit cannot be applied, `step` fails, or neither can be written. Nothing is, then.
-    pub fn apply_recorded_as(
+    /// If an edit cannot be applied, `step` fails, or nothing can be written. Nothing is, then.
+    pub fn take_in_recorded<F: FnOnce(&Snapshot) -> lumenna_core::external::Fetched>(
         &mut self,
-        edit: &lumenna_core::edit::Edit,
-        step: impl FnOnce(&Snapshot) -> std::result::Result<lumenna_core::edit::Edit, lumenna_core::edit::EditError>,
+        first: &lumenna_core::edit::Edit,
+        next: impl IntoIterator<Item = F>,
+        now: jiff::Timestamp,
+        step: impl FnOnce(&Snapshot, &lumenna_core::edit::Edit) -> std::result::Result<lumenna_core::edit::Edit, lumenna_core::edit::EditError>,
     ) -> Result<lumenna_core::edit::Edit> {
-        let applied = self.docs.apply(edit).and_then(|()| {
-            let step = step(&self.snapshot().0)?;
+        self.refresh()?;
+        self.load_all_years()?;
+        let applied = self.docs.apply(first).and_then(|()| {
+            let mut taken = lumenna_core::edit::Edit::nothing();
+            for next in next {
+                let fetched = next(&self.snapshot().0);
+                let edit = self.as_taken_in(&fetched, now);
+                self.docs.apply(&edit)?;
+                taken.changes.extend(edit.changes);
+            }
+            let step = step(&self.snapshot().0, &taken)?;
             Ok((Self::entry(&step, &[])?, step))
         });
         let (entry, step) = match applied {
@@ -1444,6 +1456,10 @@ impl Store {
         self.refresh()?;
         // A block is found whichever year it was last in.
         self.load_all_years()?;
+        Ok(self.as_taken_in(fetched, now))
+    }
+
+    fn as_taken_in(&mut self, fetched: &lumenna_core::external::Fetched, now: jiff::Timestamp) -> lumenna_core::edit::Edit {
         let (snapshot, _) = self.snapshot();
         let erased = crate::generation::erased(&self.docs);
         let erased: std::collections::BTreeSet<&str> = erased.iter().filter_map(|name| Some(name.split_once('/')?.1)).collect();
@@ -1453,7 +1469,7 @@ impl Store {
                 purged.insert(id);
             }
         }
-        Ok(lumenna_core::external::take_in(&snapshot, fetched, &purged, now))
+        lumenna_core::external::take_in(&snapshot, fetched, &purged, now)
     }
 
     /// Applies an [`Edit`] and persists it.

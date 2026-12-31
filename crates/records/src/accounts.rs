@@ -9,6 +9,7 @@ use lumenna_core::model::Device;
 use lumenna_core::time::long_date;
 use serde::{Deserialize, Serialize};
 
+use crate::calendar_accounts::keeps_calendars;
 use crate::actions::{Action, ActionKind, Choice, Choices, Offered, Question, Subject};
 use crate::error::{LumennaError, Result};
 use crate::words::{count_line, listed};
@@ -190,7 +191,9 @@ fn actions(account: &Held, shown: &str, also_on: &[String], others: bool) -> Vec
         [one] => format!(" {one} has it too, and keeps it."),
         more => format!(" {} have it too, and keep it.", listed(more)),
     };
-    let message = if account.service == CALENDAR {
+    let message = if keeps_calendars(&account.service) {
+        format!("This device no longer reads its calendars, which stay as they are now, and up to date for as long as another of your devices reads them.{still} To follow one no more, remove it under Calendars. To end Lumenna's access everywhere, take the password back where you made it.")
+    } else if account.service == CALENDAR {
         format!("This device no longer reads the calendar, which stays as it is now, and up to date for as long as another of your devices reads it.{still} To follow it no more, remove it under Calendars.")
     } else {
         format!("This device can no longer sign in with it. What it brought in stays.{still} To end Lumenna's access everywhere, take it back in {}'s own settings.", account.service)
@@ -261,7 +264,7 @@ pub fn accounts(held: &[Held], snapshot: &Snapshot, this: Option<NodeId>) -> Acc
         notices: Vec::new(),
         accounts: views,
         elsewhere,
-        actions: IMPORTERS.iter().map(import_from).collect(),
+        actions: IMPORTERS.iter().map(import_from).chain([crate::calendar_accounts::add()]).collect(),
         empty: NONE.to_owned(),
     }
 }

@@ -52,7 +52,7 @@ impl EffectMiddleware for Network {
         let answer = match request {
             // Syncing is the link's, which the shell runs; nothing to start here.
             NetworkRequest::StartSync | NetworkRequest::Confirm { .. } | NetworkRequest::CancelPairing => NetworkAnswer::Done,
-            NetworkRequest::SyncNow | NetworkRequest::Status | NetworkRequest::Act { .. } => NetworkAnswer::Said(ELSEWHERE.to_owned()),
+            NetworkRequest::SyncNow | NetworkRequest::Status | NetworkRequest::Act { .. } | NetworkRequest::SignIn(_) => NetworkAnswer::Said(ELSEWHERE.to_owned()),
             NetworkRequest::Pair { .. } => NetworkAnswer::Paired(Err(ELSEWHERE.to_owned())),
         };
         // Answered on a thread, as every middleware hands its work on: a resolver must never be

@@ -3,6 +3,7 @@
 
 use crux_core::Command;
 use crux_core::render::render;
+use lumenna_records::calendar_accounts::CalendarSignIn;
 use lumenna_records::places::Place;
 use lumenna_records::{Action, ActionKind, Answer, Change, Choices, LumennaError, Offered, Question, Subject, not_offered, resolve, templates};
 
@@ -41,6 +42,8 @@ pub enum Purpose {
     Import(Importing, String),
     /// Whether to import a file opened from outside Lumenna, and the question, which reads it back.
     OpenFile(Importing, Question),
+    /// The next thing signing in to a calendar service asks, one at a time: what was answered so far.
+    SignIn(CalendarSignIn),
 }
 
 /// What a pick's Another Day is picked by: Put in a Block's, offering a further day's blocks.
@@ -79,14 +82,17 @@ impl Open {
 
     /// Whether the line it asks for is a secret.
     pub(crate) fn asks_a_secret(&self) -> bool {
-        self.action().is_some_and(lumenna_records::accounts::asks_a_secret)
+        match &self.purpose {
+            Purpose::SignIn(signing) => signing.asks_a_secret(),
+            _ => self.action().is_some_and(lumenna_records::accounts::asks_a_secret),
+        }
     }
 
     /// The action asking, if it is one.
     pub(crate) fn action(&self) -> Option<&Action> {
         match &self.purpose {
             Purpose::Action(action) | Purpose::PickDay(action) | Purpose::TemplateDay(action, _) => Some(action),
-            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::OpenFile(..) | Purpose::ManageTemplates => None,
+            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::OpenFile(..) | Purpose::ManageTemplates | Purpose::SignIn(_) => None,
         }
     }
 
@@ -105,6 +111,7 @@ impl Open {
             Purpose::GoToDay | Purpose::PickDay(_) => lumenna_records::go_to_day_question(),
             Purpose::TemplateDay(_, question) | Purpose::OpenFile(_, question) => question.clone(),
             Purpose::ManageTemplates => templates::manage_question(),
+            Purpose::SignIn(signing) => signing.question().expect("one is asked only while something is left to ask"),
             Purpose::NewFilter(name) => {
                 let mut steps = lumenna_records::new_filter_questions();
                 if name.is_some() { steps.swap_remove(1) } else { steps.swap_remove(0) }
@@ -448,6 +455,35 @@ impl Lumenna {
                 open.typed = None;
                 render()
             }
+            Purpose::Action(action) if action.kind == ActionKind::SignIn => {
+                let Answer::Picked { id, .. } = answer else { return Command::done() };
+                let Ok(signing) = CalendarSignIn::to(&id) else { return Command::done() };
+                *open = Open::new(Purpose::SignIn(signing));
+                render()
+            }
+            Purpose::SignIn(signing) => {
+                let Answer::Text { text } = answer else { return Command::done() };
+                let signing = match signing.answered(&text) {
+                    Ok(signing) => signing,
+                    Err(error) => {
+                        open.refusal = Some(error.message().to_owned());
+                        model.refusals += 1;
+                        return render();
+                    }
+                };
+                if signing.question().is_some() {
+                    *open = Open::new(Purpose::SignIn(signing));
+                    return render();
+                }
+                // The password stays the question until the service has taken it.
+                let asked = open.clone();
+                let said = say(signing.asking());
+                let (number, sent) = crate::write_online(model, NetworkRequest::SignIn(Box::new(signing)), For::Act(asked));
+                if let Some(open) = &mut model.open {
+                    open.writing = Some(number);
+                }
+                sent.and(said)
+            }
             Purpose::Action(action) if action.kind == ActionKind::Share => {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
                 share(action.target, id == lumenna_records::actions::WITH_NOTES, model)
@@ -577,7 +613,7 @@ impl Lumenna {
                     model.hold_block(change);
                 }
                 // Nor are the accounts, on Settings' own page of them.
-                if model.settings.is_some() && open.action().is_some_and(|action| action.subject == Subject::Account) {
+                if model.settings.is_some() && (matches!(open.purpose, Purpose::SignIn(_)) || open.action().is_some_and(|action| action.subject == Subject::Account)) {
                     listing = host(HostRequest::Settings);
                 }
                 low = open.answered.as_deref() == Some("low") && open.action().is_some_and(|action| action.kind == ActionKind::CheckIn);

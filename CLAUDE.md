@@ -143,7 +143,10 @@ crosses the FFI.
   `take_in`, their `source` the calendar's identifier, worked out from its address without what is
   secret of it. **The address is this device's alone**, an account like any sign-in
   (`accounts/feeds.rs`), handed over like one: whichever devices have it read the calendar about hourly
-  while they sync, one process at a time, and the rest have what they read. **Hiding one changes what every
+  while they sync, one process at a time, and the rest have what they read. **Signing in to a server
+  (CalDAV) follows every calendar the person has there** (`records::calendar_accounts`, which asks a thing
+  at a time, each question the core's; `accounts/dav.rs`), any made there later among them, but none they
+  removed here. **Hiding one changes what every
   reader is given, never the store** (`leave_out_hidden`, in the host's `repaired`): no listing, plan,
   reminder or glance asks whether a calendar is hidden, and what compares with its source
   (`take_in`, undo, removing one) takes the store's own snapshot. A meeting two calendars have is one block

@@ -14,7 +14,7 @@ description = "Lumenna's command surface: every operation once, typed, for every
 link = ["dep:lumenna-sync", "lumenna-records/sync"]
 sync = ["link", "lumenna-sync/network", "dep:iroh", "dep:tokio", "dep:n0-future", "dep:serde_json",
     # What this device signs in with, and signing in (`accounts`).
-    "dep:base64", "dep:getrandom", "dep:reqwest", "dep:ring", "dep:rustls", "dep:security-framework", "dep:url", "dep:webpki-roots", "dep:zbus"]
+    "dep:base64", "dep:getrandom", "dep:quick-xml", "dep:reqwest", "dep:ring", "dep:rustls", "dep:security-framework", "dep:url", "dep:webpki-roots", "dep:zbus"]
 # The command surface over JSON-RPC, served on stdio, a Unix socket or a named pipe: by `lum
 # rpc`, the daemon, and the desktop apps while they hold this device's endpoint.
 # With it, the Claude Desktop extension that runs `lum mcp` (`claude_desktop`).
@@ -38,6 +38,8 @@ base64 = { version = "0.23", optional = true }
 getrandom = { version = "0.4", optional = true }
 # As iroh has them, so that nothing is built twice: rustls over ring, and no other backend.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"], optional = true }
+# As plist has it, which iroh builds.
+quick-xml = { version = "0.42", optional = true }
 ring = { version = "0.17", optional = true }
 url = { version = "2", optional = true }
 # Deflate through zlib-rs, which Automerge already builds.
