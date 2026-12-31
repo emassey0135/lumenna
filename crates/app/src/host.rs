@@ -110,6 +110,17 @@ pub enum HostRequest {
         /// Whether its notes go with it.
         notes: bool,
     },
+    /// A day, or the `period` holding it, for paper (`lumenna_print`).
+    Print {
+        /// Which, a day with none.
+        period: Option<lumenna_core::period::Period>,
+        /// The day.
+        day: jiff::civil::Date,
+        /// Whether as a braille file, not a page to print.
+        braille: bool,
+        /// The clock its times are in.
+        style: lumenna_records::proposals::TimeStyle,
+    },
     /// Read a file in, whichever kind it is.
     Import(Importing),
     /// What importing a file opened from outside Lumenna would do, to ask first (`Lumenna::open_file`), its

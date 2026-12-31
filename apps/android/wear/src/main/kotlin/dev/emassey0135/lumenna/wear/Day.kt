@@ -1,6 +1,7 @@
 package dev.emassey0135.lumenna.wear
 
 import dev.emassey0135.lumenna.spoken
+import dev.emassey0135.lumenna.touchExplored
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.rememberLanding
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
@@ -48,7 +49,8 @@ fun DayScreen(core: Core, navigator: Navigator, block: dev.emassey0135.lumenna.B
     // The day's own actions, the app's: on its heading, and as buttons after its rows.
     val dayActions = day?.let { app.actingOn(ActingOn.Day, it.offered) }.orEmpty()
     // What is over the rows is counted, for TalkBack to be sent to the right one.
-    val drawn = view?.takeIf { it.place == Place.Today }?.drawing
+    val explored = touchExplored()
+    val drawn = view?.takeIf { it.place == Place.Today }?.drawing?.takeIf { it.overTouchReader || !explored }
     val keys = listOfNotNull("\u0000heading", "\u0000drawn".takeIf { drawn != null }) + shown.map { it.first.key }
     val state = rememberScalingLazyListState()
     // TalkBack goes to the row the app moved — now, when today opens — as on the phone.

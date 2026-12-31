@@ -57,7 +57,7 @@ final class ScreenActionTests: XCTestCase {
         XCTAssertEqual(names(day.navigationItem.leftBarButtonItems), ["Undo", "Redo"])
         XCTAssertEqual(names(day.navigationItem.rightBarButtonItems), ["New Block"])
         let besides = core.app.view.screenActions.filter { !ScreenActionBar.holds($0) }.map(\.id)
-        XCTAssertEqual(besides, ["previous-day", "next-day", "go-to-day", "go-to-now", "time-left"])
+        XCTAssertEqual(besides, ["previous-day", "next-day", "go-to-day", "go-to-now", "time-left", "print"])
     }
 
     func testTheFilterFieldIsWhereTheCoreOffersFilterTasks() {

@@ -316,3 +316,5 @@ pairing with `lum`.
 - **Playwright's clock does not reach the worker**, where the core reads the time. Tests that
   need a fixed day serve `worker.ts` with a shifted `Date` in front (`at` in
   `tests/planner.spec.ts`).
+- **A page is printed from a hidden frame** (`print` in `session.ts`, `iframe[data-print]`), so what is printed
+  is the page alone; Ctrl+P is the app's own Print, which asks what first.

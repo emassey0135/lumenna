@@ -3,7 +3,11 @@ package dev.emassey0135.lumenna
 import android.Manifest
 import android.os.Build
 import androidx.compose.ui.test.IdlingResource
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Answer
@@ -59,4 +63,15 @@ internal fun allowNotifications() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
+}
+
+/** The one row [matching], a list brought to it first where it is further down: a list draws only the rows on the screen. */
+internal fun ComposeTestRule.rowInView(matching: SemanticsMatcher): SemanticsNodeInteraction {
+    if (onAllNodes(matching).fetchSemanticsNodes().isEmpty()) {
+        onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().indices.firstOrNull { at ->
+            runCatching { onAllNodes(hasScrollToNodeAction())[at].performScrollToNode(matching) }.isSuccess
+        }
+        waitForIdle()
+    }
+    return onNode(matching)
 }

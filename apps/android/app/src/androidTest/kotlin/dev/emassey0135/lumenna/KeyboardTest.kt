@@ -114,7 +114,7 @@ class KeyboardTest {
         return if (rule.onAllNodes(asTab).fetchSemanticsNodes().isNotEmpty()) rule.onNode(asTab) else row(name)
     }
 
-    private fun row(title: String): SemanticsNodeInteraction = rule.onNode(titled(title))
+    private fun row(title: String): SemanticsNodeInteraction = rule.rowInView(titled(title))
 
     private fun titled(title: String) = SemanticsMatcher("row titled $title") { it.config.getOrNull(RowTitle) == title }
 

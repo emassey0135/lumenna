@@ -147,14 +147,14 @@ private struct Timeline: View {
                                     .padding(.vertical, 3)
                                     .contentShape(Rectangle())
                                     .modifier(Held(held: column.held))
-                                    .modifier(StandsFor(key: column.key, held: column.held, rows: rows))
+                                    .modifier(StandsFor(key: column.key, inHand: column.held, rows: rows))
                             }
                         }
                     }
                     if drawing.bannerLines > 0 {
                         GeometryReader { place in
                             ForEach(Array(drawing.banner.enumerated()), id: \.offset) { _, drawn in
-                                box(drawn).modifier(Placed(drawn: drawn, size: place.size)).modifier(StandsFor(key: drawn.key, held: drawn.held, rows: rows))
+                                box(drawn).modifier(Placed(drawn: drawn, size: place.size)).modifier(StandsFor(key: drawn.key, inHand: drawn.taken, rows: rows))
                             }
                         }
                         .frame(height: CGFloat(drawing.bannerLines) * line * 1.3)
@@ -217,7 +217,7 @@ private struct Timeline: View {
                         .modifier(Placed(drawn: drawn, size: size))
                         .shadow(radius: dragged ? 4 : 0)
                         .zIndex(dragged ? 1 : 0)
-                        .modifier(StandsFor(key: given.key, held: given.held, rows: rows))
+                        .modifier(StandsFor(key: given.key, inHand: given.taken, rows: rows))
                         .gesture(drag(at, given, .whole, size, near), including: given.moves && Self.drags(given) ? .all : .subviews)
                 }
                 if let now = drawing.now {
@@ -338,7 +338,7 @@ private struct Held: ViewModifier {
 /// double click; its menu is the row's own actions.
 private struct StandsFor: ViewModifier {
     let key: String
-    let held: Bool
+    let inHand: Bool
     let rows: TimelineRows
 
     func body(content: Content) -> some View {
@@ -350,7 +350,7 @@ private struct StandsFor: ViewModifier {
                 .onTapGesture { rows.hold(key) }
                 .simultaneousGesture(TapGesture(count: 2).onEnded { rows.open(key) })
                 #else
-                .onTapGesture { held ? rows.open(key) : rows.hold(key) }
+                .onTapGesture { inHand ? rows.open(key) : rows.hold(key) }
                 #endif
                 .contextMenu {
                     ForEach(rows.offered(key), id: \.self) { action in

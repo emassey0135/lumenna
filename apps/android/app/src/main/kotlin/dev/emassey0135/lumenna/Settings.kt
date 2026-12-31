@@ -17,6 +17,7 @@ import androidx.compose.runtime.key
 import dev.emassey0135.lumenna.app.ActingOn
 import dev.emassey0135.lumenna.app.Side
 import dev.emassey0135.lumenna.app.DevicesEvent
+import dev.emassey0135.lumenna.app.FilePurpose
 import dev.emassey0135.lumenna.app.PairEvent
 import dev.emassey0135.lumenna.app.PairingView
 import dev.emassey0135.lumenna.app.PairingWords
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -187,6 +189,7 @@ private fun SettingControl(core: Core, shown: SettingView, turnedOn: () -> Unit 
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .toggleable(on, role = Role.Switch) {
                         set(if (it) "true" else "false")
                         if (it) turnedOn()
@@ -411,8 +414,9 @@ fun FilePicking(core: Core, content: @Composable () -> Unit) {
     // Each file the app makes is saved where the person chooses.
     LaunchedEffect(core) {
         core.app.files.collect { file ->
+            if (file.purpose == FilePurpose.PRINT && printPage(context, file)) return@collect
             val kept = Files.stage(context, core, file) ?: return@collect
-            if (file.share) return@collect shareFile(context, core, kept, file.kind)
+            if (file.purpose == FilePurpose.SHARE) return@collect shareFile(context, core, kept, file.kind)
             saving = kept
             save.launch(file.name)
         }

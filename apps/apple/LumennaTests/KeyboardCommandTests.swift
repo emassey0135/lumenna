@@ -103,7 +103,7 @@ final class KeyboardCommandTests: XCTestCase {
         let weeks = try XCTUnwrap(front(root))
         XCTAssertEqual(core.app.view.screenActions.filter(ScreenActionBar.moves).map(\.title), ["Previous Month", "Next Month", "Go to Day", "This Month"])
         let menu = try XCTUnwrap(weeks.navigationItem.rightBarButtonItems?.first?.menu)
-        XCTAssertEqual(menu.children.map(\.title), ["Week", "Month", "Quarter", "Year"])
+        XCTAssertEqual(menu.children.map(\.title), ["Week", "Month", "Quarter", "Year", "Print"])
     }
 
     /// A project the app has in its sidebar, which is where one is opened from.

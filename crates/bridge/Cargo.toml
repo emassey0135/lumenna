@@ -22,6 +22,7 @@ futures = { version = "0.3", default-features = false, features = ["std", "execu
 jiff.workspace = true
 lumenna-app = { path = "../app" }
 lumenna-host = { workspace = true, features = ["link"] }
+lumenna-print.workspace = true
 lumenna-records.workspace = true
 lumenna-store.workspace = true
 

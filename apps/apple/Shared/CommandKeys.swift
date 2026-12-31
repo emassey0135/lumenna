@@ -12,6 +12,7 @@ struct CommandKey {
     static let all: [String: CommandKey] = [
         "new-task": .init(key: "n"),
         "new-block": .init(key: "n", shift: true),
+        "print": .init(key: "p"),
         "sync-now": .init(key: "r", shift: true),
         "settings": .init(key: ","),
         "close-window": .init(key: "w"),

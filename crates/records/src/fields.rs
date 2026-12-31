@@ -1038,6 +1038,14 @@ pub fn settings_pages(own_clock: bool, sentence: bool) -> Vec<SettingsPage> {
             keys(&["energy-capacity", "best-hours", "worst-hours", "energy-check-in"]),
             Vec::new(),
         ),
+        page(
+            "braille",
+            "Braille Files",
+            "How a day or a month printed as braille is laid out",
+            "These sync to all your devices.",
+            keys(&["braille-cells", "braille-lines", "braille-contracted"]),
+            Vec::new(),
+        ),
         // Its lines and buttons are the accounts this device holds, which the app puts in.
         page("accounts", "Accounts", "What this device signs in with, to import from", crate::accounts::CAPTION, Vec::new(), Vec::new()),
         // About, for a device with no About of its own (no menu bar's, no Home's): what Lumenna
@@ -1328,6 +1336,8 @@ pub struct FileWords {
     pub import: String,
     /// The button or item that exports.
     pub export: String,
+    /// Said as a page to print opens in the browser, where the shell prints none itself.
+    pub in_browser: String,
 }
 
 /// What a shell's own file dialogs ask (`FileWords`), the button in sentence case where `sentence`.
@@ -1338,6 +1348,7 @@ pub fn file_words(sentence: bool) -> FileWords {
         save_in: "Save it in which folder?".to_owned(),
         import: "Import which file?".to_owned(),
         export: cased("Export", sentence),
+        in_browser: "Opened in your browser, to print from there".to_owned(),
     }
 }
 

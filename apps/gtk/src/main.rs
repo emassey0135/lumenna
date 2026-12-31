@@ -23,6 +23,7 @@ mod day;
 mod detail;
 mod device_data;
 mod fields;
+mod files;
 mod help;
 mod menus;
 mod model;

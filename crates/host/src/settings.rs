@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use lumenna_core::edit;
-use lumenna_core::model::Verbosity;
+use lumenna_core::model::{BraillePage, Verbosity};
 use lumenna_store::backup::Policy;
 use lumenna_store::undo::Step;
 
@@ -55,6 +55,9 @@ impl Lumenna {
             ("week-numbers", settings.week_numbers.to_string()),
             ("period", settings.period.as_str().to_owned()),
             ("drawing", settings.drawing.as_str().to_owned()),
+            ("braille-cells", settings.braille.cells.to_string()),
+            ("braille-lines", settings.braille.lines.to_string()),
+            ("braille-contracted", settings.braille.contracted.to_string()),
             ("default-task-reminders", phrases(&settings.default_task_reminders)),
             ("default-block-reminders", phrases(&settings.default_block_reminders)),
             (
@@ -136,6 +139,9 @@ impl Lumenna {
                 "drawing" => {
                     after.drawing = lumenna_core::model::Drawn::read(value).ok_or_else(|| LumennaError::new("days and weeks are drawn automatic, always or never"))?;
                 }
+                "braille-cells" => after.braille.cells = whole(value, BraillePage::CELLS, "the cells in a braille line are")?,
+                "braille-lines" => after.braille.lines = whole(value, BraillePage::LINES, "the lines on a braille page are")?,
+                "braille-contracted" => after.braille.contracted = resolve::yes_or_no(value)?,
                 "default-task-reminders" => after.default_task_reminders = triggers(value, false)?,
                 "default-block-reminders" => after.default_block_reminders = triggers(value, true)?,
                 "urgency-weights" => after.urgency = weights(value)?,
@@ -469,6 +475,12 @@ pub fn parse_keep(text: &str) -> Result<usize> {
         .ok_or_else(|| LumennaError::new(format!("'{text}' is not a number of backups to keep")))
 }
 
+/// A whole number of `taken`: "the cells in a braille line are 20 to 100, not '9'" where it is none, `what` being how that begins.
+fn whole(text: &str, taken: std::ops::RangeInclusive<u32>, what: &str) -> Result<u32> {
+    let number = text.trim().parse().ok().filter(|n| taken.contains(n));
+    number.ok_or_else(|| LumennaError::new(format!("{what} {} to {}, not '{}'", taken.start(), taken.end(), text.trim())))
+}
+
 /// How often a backup is due: `24h`, `7d`, a bare number of hours, or `off`.
 ///
 /// # Errors
@@ -563,6 +575,9 @@ fn described(key: &str, value: String) -> Setting {
             options(&[("week", "Week"), ("month", "Month"), ("quarter", "Quarter"), ("year", "Year")]),
             "",
         ),
+        "braille-cells" => ("Cells in a braille line", K::Number, Vec::new(), "20 to 100: as many as your embosser puts in a line."),
+        "braille-lines" => ("Lines on a braille page", K::Number, Vec::new(), "10 to 60, the last of them for the page's number."),
+        "braille-contracted" => ("Contracted braille", K::Toggle, options(&[("true", "On"), ("false", "Off")]), "Unified English Braille either way."),
         "drawing" => (
             "Days and weeks drawn to scale",
             K::Choice,

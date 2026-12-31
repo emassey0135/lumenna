@@ -374,6 +374,10 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   (`Keyboard.point`, `drag`), since nothing of it is in the accessible tree.
 - **What a pane asks for at least is what its neighbour loses**: two buttons side by side in the details
   once left the list 188 pixels. A row of buttons whose words are the core's goes one over the other.
+- **Where a turn's file goes is `files.rs`'s**: an export asked for from Settings to the file chosen there, a
+  page to print opened in the browser from `~/.cache/lumenna/printing` (its own folder, a day kept), and
+  anything else asks where with the desktop's save dialog, which is the portal's window and not the app's.
+  Outside a sandbox the browser is opened by `gio`, since `gtk::FileLauncher` asks which app first.
 - **UI tests** (`tests/ui/`, Python): `apps/gtk/tests/ui/run` starts a private runtime
   directory, D-Bus session, headless mutter and accessibility bus, presses keys through
   mutter's RemoteDesktop API and reads AT-SPI. **The runtime directory must be private, and

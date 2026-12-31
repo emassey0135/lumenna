@@ -427,7 +427,7 @@ targets:
         group: Shared
       - path: Shared/Outside.swift
         group: Shared
-      - path: Shared/Sharing.swift
+      - path: Shared/FileOut.swift
         group: Shared
       - path: Shared/AppQuestions.swift
         group: Shared

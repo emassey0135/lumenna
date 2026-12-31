@@ -73,11 +73,11 @@ pub struct HomePlace {
 pub(crate) fn place_action_ids(place: &Place) -> &'static [&'static str] {
     match place {
         // What Should I Work On? is the day's own action here (`DayView::offered`), never a second time.
-        Place::Today => &["new-block", "new-from-template", "previous-day", "next-day", "go-to-day", "go-to-now", "time-left", "undo", "redo"],
+        Place::Today => &["new-block", "new-from-template", "previous-day", "next-day", "go-to-day", "go-to-now", "time-left", "print", "undo", "redo"],
         Place::Blocks => &["new-block", "new-from-template", "undo", "redo"],
         // A task added here goes to the Inbox; the days ahead are not filtered.
         Place::Upcoming => &["new-task", "new-from-template", "undo", "redo"],
-        Place::Weeks => &["new-task", "previous-day", "next-day", "go-to-day", "go-to-now", "show-week", "show-month", "show-quarter", "show-year", "undo", "redo"],
+        Place::Weeks => &["new-task", "previous-day", "next-day", "go-to-day", "go-to-now", "show-week", "show-month", "show-quarter", "show-year", "print", "undo", "redo"],
         // Nothing is added to the trash or the history, and a filter there shows nothing useful.
         Place::Trash | Place::History | Place::Report => &["undo", "redo"],
         // A calendar's events are made where it is kept.
@@ -252,6 +252,8 @@ impl Screen {
         screen_action_ids(Some(&place), self.home, !self.due.is_empty())
             .into_iter()
             .filter(|id| templates || *id != "new-from-template")
+            // One that keeps no files has none to print.
+            .filter(|id| self.abilities.files || *id != "print")
             .map(|id| ScreenAction { title: self.command_title(id), ..screen_action(id, sentence, self.action_enabled(id)) })
             .collect()
     }

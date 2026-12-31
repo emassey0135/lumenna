@@ -35,6 +35,7 @@ const MNEMONICS: &[(&str, char)] = &[
     ("back-up", 'U'),
     ("restore-backup", 'R'),
     ("export-import", 'x'),
+    ("print", 'P'),
     ("properties", 'o'),
     ("settings", 't'),
     ("close-window", 'C'),

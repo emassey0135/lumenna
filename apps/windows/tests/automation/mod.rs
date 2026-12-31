@@ -52,6 +52,18 @@ impl Automation {
         find_window(|hwnd, text, _| unsafe { IsWindowVisible(hwnd) }.as_bool() && text.contains(title))
     }
 
+    /// Every visible top-level window's title.
+    pub fn titles(&self) -> Vec<String> {
+        let titles = std::cell::RefCell::new(Vec::new());
+        find_window(|hwnd, text, _| {
+            if unsafe { IsWindowVisible(hwnd) }.as_bool() && !text.is_empty() {
+                titles.borrow_mut().push(text.to_owned());
+            }
+            false
+        });
+        titles.into_inner()
+    }
+
     /// A process's visible window with "Lumenna" in its title, waiting up to `timeout` for it.
     pub fn window_of(&self, process: u32, timeout: Duration) -> Option<HWND> {
         wait(timeout, || {
@@ -511,6 +523,12 @@ impl Drawn {
 pub fn wheel(dialog: HWND, notches: i16) {
     post(dialog, WM_MOUSEWHEEL, usize::from((-120 * notches) as u16) << 16, 0);
     std::thread::sleep(SETTLE);
+}
+
+/// Whether `window` holds a web view, shown or not: a window of WebView2's.
+pub fn holds_web_view(window: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    unsafe { FindWindowExW(Some(window), None, w!("Chrome_WidgetWin_0"), None).is_ok_and(|found| !found.is_invalid()) }
 }
 
 /// Waits up to `timeout` for `found` to find something.

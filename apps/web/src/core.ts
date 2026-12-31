@@ -81,6 +81,7 @@ export {
   DayMove,
   ExportFormat,
   FieldKind,
+  FilePurpose,
   Grip,
   SettingKind,
   Side,

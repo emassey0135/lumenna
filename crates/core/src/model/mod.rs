@@ -65,7 +65,7 @@ pub use project::{Label, Project, SavedFilter, Section, Template, TemplateAbout,
 pub use reminder::{
     Delivery, Reminder, ReminderAck, ReminderAction, ReminderAnchor, ReminderTarget, SetFor, Trigger,
 };
-pub use settings::{Drawn, Settings, Verbosity};
+pub use settings::{BraillePage, Drawn, Settings, Verbosity};
 pub use task::{Due, Priority, Recurrence, Start, Task, TaskCompletion};
 
 /// A rule the model enforces at construction, because merge cannot violate it.

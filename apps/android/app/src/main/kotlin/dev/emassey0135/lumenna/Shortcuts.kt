@@ -84,6 +84,7 @@ enum class Command(
     GO_REPORT("go-report", Place.APP),
     GO_WEEKS("go-weeks", Place.APP),
     SETTINGS("settings", Place.APP),
+    PRINT("print", Place.APP),
     SYNC_NOW("sync-now", Place.APP),
     NEXT_PANE("next-pane", Place.APP),
     PREVIOUS_PANE("previous-pane", Place.APP),

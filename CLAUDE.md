@@ -42,6 +42,7 @@ crates/records/ what a person is told, as records built from a snapshot alone: r
 crates/import/  the files other task managers export, and calendars' (.ics, and one followed: `feed`): told apart by what they
                 hold, read into one shape, and what that makes of a store as it stands. Pure: no store, no words said
                 but its notices.
+crates/print/   a day, a week, a month or longer on paper: one HTML page, or braille for an embosser.
 crates/host/    the command surface: the `Lumenna` object, one method per operation, over the
                 store; re-exports records under the paths it always had.
 crates/app/     the Crux app: the screens' state (place, row in hand, folding, the question
@@ -220,14 +221,14 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws }`; a shell
-  that never says can do all but the last five): one that saves and picks no files (a watch) lists no exports,
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws, prints }`; a shell
+  that never says can do all but the last six): one that saves and picks no files (a watch) lists no exports,
   imports or restores (of Export and Import only What Was Deleted, to erase), one with no folder of backups (a browser) none of the backup schedule and
   folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to
   Claude Desktop. **About is the last page where a device has no About of its own**
   (`Abilities::own_about` false: a phone, a watch, the iPad, the web): a page of lines alone
   (`SettingsPage::lines`, `ShellWords::about_lines`: name, version, description, website, where to
-  report a problem, publisher, licence), with no setting and no button, which a shell draws as
+  report a problem, publisher, licence, whose the braille tables are), with no setting and no button, which a shell draws as
   lines to read. A desktop keeps its menu bar's About, and a braille device and Emacs Home's, so
   the page is not listed there.
 - **The task details' words are the core's** (`details_words`; `DetailsView::lines`, also
@@ -292,9 +293,18 @@ crosses the FFI.
   `ActionKind::Share`, letter s, events alone; Share This Day on a day of a repeating one): keyed by
   its own identifier, or what it came with, so one sent again updates itself; its times in the
   person's zone, travel and reminders left out, its notes only where the person says so. It
-  arrives as a turn's file marked `SaveFile::share`, which a shell gives to its platform's share
+  arrives as a turn's file for `FilePurpose::Share`, which a shell gives to its platform's share
   sheet; where there is none (GTK, Emacs, the braille devices) it is saved like an export. Not
   offered where a shell keeps no files (`Abilities::files`).
+- **What goes on paper is the core's, and the platform prints it** (`crates/print`, `records::paper`,
+  `Key("print")`, `lum print`): a day, a week, a month, a quarter or a year, chosen in a pick that has
+  what is shown first. It is one HTML page with real headings and tables, no script and nothing loaded
+  from anywhere, every word in it escaped, since an event's are other people's; or a braille file (BRF)
+  laid out as braille is, never made from the page, in the cells, lines and table of the Braille Files
+  settings. Either is a turn's file, its `FilePurpose` saying where it goes: `Print` to the platform's own print
+  dialog, `Keep` where the person says. The page is offered only where the shell prints (`Abilities::prints`), the
+  braille wherever files are kept. The translator is let go of once the file is made: contracted braille
+  takes some 23 MB while it is loaded, of a braille reader's 256.
 - **Which fields a form shows can change as it is filled** (`FormField::shown_while`: a repeating
   block's, a timed one's, one with no time of day's): the app's form lists those shown now, so a
   shell draws what the view holds each turn, keeps focus where it was, and decides none.

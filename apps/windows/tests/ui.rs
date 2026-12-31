@@ -1112,6 +1112,29 @@ fn an_event_is_given_to_the_share_sheet_as_a_file() {
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn print_asks_what_and_opens_windows_own_print_dialog_on_it() {
+    let app = App::launch(|lumenna| {
+        let block = NewBlock { title: "Dinner".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "event".to_owned(), ..NewBlock::default() };
+        lumenna.add_block(block).unwrap();
+    });
+    app.post(&["cmd:140"]);
+    app.post(&["cmd:191"]);
+    let asked = app.front();
+    assert!(asked.iter().any(|line| line.contains("Window 'Print'")), "{asked:#?}");
+    app.post(&["enter"]);
+    // The web view starts, lays the page out, and has Windows open its dialog, which is a window of
+    // neither the app's nor the test's.
+    let dialog = automation::wait(Duration::from_secs(60), || app.automation.window_titled(" - Print"));
+    let dialog = dialog.unwrap_or_else(|| panic!("no print dialog: {:#?} {:#?}", app.automation.titles(), app.front()));
+    assert!(automation::holds_web_view(app.window));
+    // Closed, the web view is let go of, whose processes would stay as long as the app.
+    automation::wait(Duration::from_secs(10), || app.automation.invoke(dialog, "Cancel").is_ok().then_some(())).expect("Cancel is pressed");
+    let gone = automation::wait(Duration::from_secs(10), || (!automation::holds_web_view(app.window)).then_some(()));
+    assert!(gone.is_some(), "the web view stayed: {:#?}", app.front());
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_blocks_reminders_are_listed_added_and_removed_as_the_core_offers_them() {
     let app = App::launch(|lumenna| {
         let block = NewBlock { title: "Deep work".to_owned(), at: "11pm".to_owned(), minutes: 60, kind: "work".to_owned(), ..NewBlock::default() };
@@ -2568,7 +2591,7 @@ fn toolbar(app: &App) -> Vec<String> {
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn the_toolbar_holds_the_screens_own_actions_in_the_cores_order_and_runs_them() {
     let app = App::launch(|lumenna| add(lumenna, "Buy milk"));
-    let today = ["New Block...", "Previous Day", "Next Day", "Go to Day...", "Go to Now", "Time Left", "Undo", "Redo"];
+    let today = ["New Block...", "Previous Day", "Next Day", "Go to Day...", "Go to Now", "Time Left", "Print...", "Undo", "Redo"];
     let shown = automation::wait(Duration::from_secs(5), || (toolbar(&app) == today).then_some(()));
     assert!(shown.is_some(), "Today's own actions: {:?} in {:#?}", toolbar(&app), app.automation.dump(app.window, 8));
     app.post(&[GO_TASKS]);

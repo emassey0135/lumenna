@@ -27,7 +27,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use jiff::ZonedDateTime;
 use lumenna_app::proposal::{Applied, Proposal};
-use lumenna_app::{Arrival, Effect, HostAnswer, HostRequest, NetworkRequest, Took, Watch};
+use lumenna_app::{Arrival, Effect, FilePurpose, HostAnswer, HostRequest, NetworkRequest, Took, Watch};
 use lumenna_host::{Lumenna, SyncStands};
 use lumenna_records::words::spoken;
 use lumenna_store::ChangeHash;
@@ -136,17 +136,23 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
         HostRequest::SetSetting { key, value } => wrote(lumenna.set_setting(&key, &value)),
         HostRequest::Backup => HostAnswer::Saved(Box::new(lumenna.backup_file().map(|file| {
             let said = spoken(&file.announcement, &file.notices);
-            (lumenna_app::SaveFile { name: file.name, bytes: file.bytes, kind: "application/octet-stream".to_owned(), share: false, screen: 0 }, said)
+            (lumenna_app::SaveFile { name: file.name, bytes: file.bytes, kind: "application/octet-stream".to_owned(), purpose: FilePurpose::Keep, screen: 0 }, said)
         }))),
         HostRequest::Export(format) => HostAnswer::Saved(Box::new(lumenna.export(format, None, false).map(|exported| {
             let name = lumenna_records::exports::export_name(format, ZonedDateTime::now().date());
             let said = spoken(&format!("Exported as {name}"), &exported.notices);
             let bytes = exported.content.unwrap_or_default().into_bytes();
-            (lumenna_app::SaveFile { name, bytes, kind: "text/plain;charset=utf-8".to_owned(), share: false, screen: 0 }, said)
+            (lumenna_app::SaveFile { name, bytes, kind: "text/plain;charset=utf-8".to_owned(), purpose: FilePurpose::Keep, screen: 0 }, said)
         }))),
         HostRequest::ShareBlock { block, notes } => HostAnswer::Saved(Box::new(lumenna.share_block(&block, notes, None, false).map(|event| {
             let bytes = event.content.unwrap_or_default().into_bytes();
-            (lumenna_app::SaveFile { name: event.name, bytes, kind: "text/calendar;charset=utf-8".to_owned(), share: true, screen: 0 }, event.announcement)
+            (lumenna_app::SaveFile { name: event.name, bytes, kind: "text/calendar;charset=utf-8".to_owned(), purpose: FilePurpose::Share, screen: 0 }, event.announcement)
+        }))),
+        HostRequest::Print { period, day, braille, style } => HostAnswer::Saved(Box::new(lumenna.snapshot().map(|(snapshot, _)| {
+            let made = lumenna_print::file(&snapshot, period, day, &ZonedDateTime::now(), style, braille);
+            let said = spoken(&lumenna_records::paper::saved(&made.name, &made.details), &made.notices);
+            let (kind, purpose) = if braille { ("text/plain;charset=us-ascii", FilePurpose::Keep) } else { ("text/html;charset=utf-8", FilePurpose::Print) };
+            (lumenna_app::SaveFile { name: made.name, bytes: made.text.into_bytes(), kind: kind.to_owned(), purpose, screen: 0 }, said)
         }))),
         HostRequest::Import(file) => {
             use lumenna_records::types::Imported;

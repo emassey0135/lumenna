@@ -128,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let about = Wording.metadata
         let font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         let credits = NSMutableAttributedString()
-        for line in [about.description, about.publisher, about.licence] {
+        for line in [about.description, about.publisher, about.licence, about.credit] {
             credits.append(NSAttributedString(string: line + "\n", attributes: [.font: font, .foregroundColor: NSColor.labelColor]))
         }
         for address in [about.homepage, about.issues] {
@@ -316,7 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case "redo": redoChange()
         case "new-task": newTask()
         // On the day shown, in Blocks into its list, or on today from anywhere else.
-        case "new-block", "new-from-template", "go-to-now", "go-to-day":
+        case "new-block", "new-from-template", "go-to-now", "go-to-day", "print":
             showMainWindow(nil)
             core.app.key(id)
         case "new-project": showMainWindow(nil); main?.sidebar.newProject()

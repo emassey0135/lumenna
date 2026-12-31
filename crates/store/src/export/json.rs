@@ -465,6 +465,8 @@ struct SettingsOut {
     #[serde(default)]
     drawing: lumenna_core::model::Drawn,
     #[serde(default)]
+    braille: lumenna_core::model::BraillePage,
+    #[serde(default)]
     urgency: lumenna_core::urgency::Coefficients,
     #[serde(default)]
     task_order: lumenna_core::filter::Sort,
@@ -502,6 +504,7 @@ impl From<&Settings> for SettingsOut {
             week_numbers: s.week_numbers,
             period: s.period,
             drawing: s.drawing,
+            braille: s.braille,
             urgency: s.urgency,
             task_order: s.task_order,
             show_completed_subtasks: s.show_completed_subtasks,
@@ -536,6 +539,7 @@ impl SettingsOut {
             week_numbers: self.week_numbers,
             period: self.period,
             drawing: self.drawing,
+            braille: self.braille,
             urgency: self.urgency,
             task_order: self.task_order,
             show_completed_subtasks: self.show_completed_subtasks,

@@ -479,9 +479,13 @@ pub fn about_line() -> String {
     format!("{NAME} {VERSION}. {}.", DESCRIPTION.trim().trim_end_matches('.'))
 }
 
+/// Whose the braille tables are (`lumenna-print`), said wherever Lumenna says its own licence, as theirs
+/// asks.
+pub const BRAILLE_CREDIT: &str = "Braille tables by liblouis, under LGPL-2.1-or-later: https://liblouis.io";
+
 /// What About lists, a line each, as `metadata()` has it, each labelled where its value alone
 /// would not say what it is: the name, "Version 0.1.0", what it is, "Website: …", "Report a
-/// problem: …", "Published by …", "Licence: …".
+/// problem: …", "Published by …", "Licence: …", and what it uses that has to be named.
 #[must_use]
 pub fn about_lines() -> Vec<String> {
     vec![
@@ -492,6 +496,7 @@ pub fn about_lines() -> Vec<String> {
         format!("Report a problem: {ISSUES}"),
         format!("Published by {PUBLISHER}"),
         format!("Licence: {LICENCE}"),
+        BRAILLE_CREDIT.to_owned(),
     ]
 }
 
@@ -880,6 +885,8 @@ pub struct AppMetadata {
     pub publisher: String,
     /// Its licence, as SPDX names it.
     pub licence: String,
+    /// What it uses that has to be named beside its licence, in a line.
+    pub credit: String,
     /// The identifier it is known by on the desktop and in stores: "dev.emassey0135.Lumenna".
     pub id: String,
     /// The identifier Apple's bundles and Android's packages build on, lowercase as theirs are:
@@ -898,6 +905,7 @@ pub fn metadata() -> AppMetadata {
         issues: ISSUES.to_owned(),
         publisher: PUBLISHER.to_owned(),
         licence: LICENCE.to_owned(),
+        credit: BRAILLE_CREDIT.to_owned(),
         id: ID.to_owned(),
         package_id: PACKAGE_ID.to_owned(),
     }

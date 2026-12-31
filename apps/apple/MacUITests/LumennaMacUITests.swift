@@ -951,6 +951,35 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertTrue(mail.waitForExistence(timeout: 15), app.debugDescription)
     }
 
+    /// Print asks what, then the system's print dialog comes up over the window with the page; a braille
+    /// file asks where to go.
+    func testPrintAsksWhatThenOpensThePrintDialogAndABrailleFileAsksWhereToGo() {
+        place("Today")
+        printing("day")
+        let print = app.sheets.buttons.matching(NSPredicate(format: "title == 'Print' OR label == 'Print'")).firstMatch
+        XCTAssertTrue(app.sheets.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Copies' OR value CONTAINS 'Copies' OR label CONTAINS 'Printer' OR value CONTAINS 'Printer'")).firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(print.exists, app.debugDescription)
+        // The page is laid out for the sheet once the dialog is up.
+        let pages = app.sheets.radioButtons.matching(NSPredicate(format: "title BEGINSWITH 'All' AND NOT title CONTAINS ' 0 '")).firstMatch
+        XCTAssertTrue(pages.waitForExistence(timeout: 20), app.debugDescription)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.sheets.firstMatch.waitForNonExistence(timeout: 10), app.debugDescription)
+        printing("braille")
+        XCTAssertTrue(app.sheets.buttons["Save"].waitForExistence(timeout: 15), app.debugDescription)
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
+    /// Print, narrowed to what holds `words`, and the first of it.
+    private func printing(_ words: String) {
+        app.typeKey("p", modifierFlags: .command)
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        app.typeText(words)
+        app.typeKey(.return, modifierFlags: [])
+    }
+
     /// A block's Reminders is a sheet listing the default; a phrase the core reads adds one
     /// of its own, a refused one stays in its field with the core's reason, and Remove
     /// Reminder brings the default back.

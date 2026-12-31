@@ -193,12 +193,9 @@ fn destination(saving: &mut Vec<(&'static str, PathBuf)>, name: &str) -> Option<
     Some(saving.remove(at).1)
 }
 
-/// A file the app made for the person to keep: an export, saved where they chose.
-pub fn save(app: &App, file: &lumenna_app::SaveFile) {
-    let Some(path) = SAVING.with_borrow_mut(|saving| destination(saving, &file.name)) else { return };
-    if let Err(error) = lumenna_ffi::save_file(path.display().to_string(), file.bytes.clone()) {
-        prompts::fail(&app.window, error.message());
-    }
+/// Where the person said the file called `name` goes, an export they asked for here.
+pub fn destination_of(name: &str) -> Option<PathBuf> {
+    SAVING.with_borrow_mut(|saving| destination(saving, name))
 }
 
 /// Opens Settings on the page the core calls `page` (`SettingsPage::id`).

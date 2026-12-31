@@ -45,6 +45,27 @@ pub enum Purpose {
     OpenFile(Importing, Question),
     /// The next thing signing in to a calendar service asks, one at a time: what was answered so far.
     SignIn(CalendarSignIn),
+    /// What to print, with this day in hand.
+    Print(jiff::civil::Date),
+}
+
+impl Lumenna {
+    /// Print: which day, week or month, what is shown first, and whether as braille.
+    pub(crate) fn print(&self, model: &mut Screen) -> Command<Effect, Event> {
+        let Some(today) = model.store.as_ref().map(|store| store.now.date()) else { return Command::done() };
+        let shown = model.period_shown();
+        let day = match model.place() {
+            _ if shown.is_some() => model.period_day_in_hand(),
+            Place::Today if !model.home => model.day,
+            _ => None,
+        };
+        let day = day.unwrap_or(today);
+        let store = model.store.as_ref().expect("it was there");
+        let mut open = Open::new(Purpose::Print(day));
+        open.choices = Some(lumenna_records::paper::choices(&store.snapshot, shown, day, today));
+        model.open = Some(open);
+        render()
+    }
 }
 
 /// What a pick's Another Day is picked by: Put in a Block's, offering a further day's blocks.
@@ -93,7 +114,7 @@ impl Open {
     pub(crate) fn action(&self) -> Option<&Action> {
         match &self.purpose {
             Purpose::Action(action) | Purpose::PickDay(action) | Purpose::TemplateDay(action, _) => Some(action),
-            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::OpenFile(..) | Purpose::ManageTemplates | Purpose::SignIn(_) => None,
+            Purpose::GoToDay | Purpose::EditWhich(..) | Purpose::NewFilter(_) | Purpose::Which(_) | Purpose::Import(..) | Purpose::OpenFile(..) | Purpose::ManageTemplates | Purpose::SignIn(_) | Purpose::Print(_) => None,
         }
     }
 
@@ -112,6 +133,7 @@ impl Open {
             Purpose::GoToDay | Purpose::PickDay(_) => lumenna_records::go_to_day_question(),
             Purpose::TemplateDay(_, question) | Purpose::OpenFile(_, question) => question.clone(),
             Purpose::ManageTemplates => templates::manage_question(),
+            Purpose::Print(_) => lumenna_records::paper::question(),
             Purpose::SignIn(signing) => signing.question().expect("one is asked only while something is left to ask"),
             Purpose::NewFilter(name) => {
                 let mut steps = lumenna_records::new_filter_questions();
@@ -453,6 +475,13 @@ impl Lumenna {
                 model.open = None;
                 file.answers.push(id);
                 render().and(host(HostRequest::Import(file)))
+            }
+            Purpose::Print(day) => {
+                let Answer::Picked { id, .. } = answer else { return Command::done() };
+                let Some((period, braille)) = lumenna_records::paper::chosen(&id) else { return Command::done() };
+                model.open = None;
+                let style = model.style.unwrap_or(crate::proposal::default_style());
+                render().and(host(HostRequest::Print { period, day, braille, style }))
             }
             Purpose::OpenFile(file, _) => {
                 if answer != Answer::Yes {

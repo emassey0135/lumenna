@@ -42,6 +42,9 @@ pub struct Settings {
     /// Whether days, weeks and months are drawn beside their lists.
     #[cfg_attr(feature = "serde", serde(default))]
     pub drawing: Drawn,
+    /// How a braille file is laid out.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub braille: BraillePage,
     /// How much each part of a task's urgency counts.
     #[cfg_attr(feature = "serde", serde(default))]
     pub urgency: crate::urgency::Coefficients,
@@ -84,6 +87,7 @@ impl Default for Settings {
             week_numbers: false,
             period: crate::period::Period::Week,
             drawing: Drawn::Automatic,
+            braille: BraillePage::default(),
             urgency: crate::urgency::Coefficients::default(),
             task_order: crate::filter::Sort::Urgency,
             show_completed_subtasks: false,
@@ -93,6 +97,32 @@ impl Default for Settings {
             worst_hours: None,
             energy_check_in: None,
         }
+    }
+}
+
+/// How a braille file is laid out, as the person's embosser has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BraillePage {
+    /// Cells in a line.
+    pub cells: u32,
+    /// Lines on a page.
+    pub lines: u32,
+    /// Whether it is contracted.
+    pub contracted: bool,
+}
+
+impl BraillePage {
+    /// How many cells a line may have.
+    pub const CELLS: std::ops::RangeInclusive<u32> = 20..=100;
+    /// How many lines a page may have.
+    pub const LINES: std::ops::RangeInclusive<u32> = 10..=60;
+}
+
+impl Default for BraillePage {
+    /// The commonest page of an embosser on 11 by 11.5 inch paper.
+    fn default() -> Self {
+        Self { cells: 40, lines: 25, contracted: true }
     }
 }
 

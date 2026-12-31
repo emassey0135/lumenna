@@ -1,0 +1,22 @@
+[package]
+name = "lumenna-print"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A day, a week, a month or longer on paper: one HTML page to print, or a BRF file to emboss."
+
+[dependencies]
+jiff.workspace = true
+# The braille tables come from louis-tables as this builds, only those offered (build.rs).
+louis-rs = "0.4.4"
+lumenna-app = { path = "../app" }
+lumenna-core.workspace = true
+lumenna-records.workspace = true
+
+[build-dependencies]
+louis-tables = "0.4.4"
+
+[lints]
+workspace = true

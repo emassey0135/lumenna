@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/bread", "apps/cli", "apps/gtk", "apps/web/core", "apps/windows", "crates/app", "crates/bridge", "crates/core", "crates/ffi", "crates/parse", "crates/store", "crates/host", "crates/import", "crates/records", "crates/sync"]
+members = ["apps/bread", "apps/cli", "apps/gtk", "apps/web/core", "apps/windows", "crates/app", "crates/bridge", "crates/core", "crates/ffi", "crates/parse", "crates/print", "crates/store", "crates/host", "crates/import", "crates/records", "crates/sync"]
 
 [workspace.package]
 edition = "2024"
@@ -33,6 +33,7 @@ directories = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 lumenna-parse = { path = "crates/parse" }
+lumenna-print = { path = "crates/print" }
 lumenna-store = { path = "crates/store" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 jiff = "1"

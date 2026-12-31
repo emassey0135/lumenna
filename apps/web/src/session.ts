@@ -10,7 +10,7 @@ import * as Comlink from "comlink";
 import { useSyncExternalStore } from "react";
 import { core, whenStopped } from "./core";
 import type { HeldView, Notice, Said, Screen, ShellEvent } from "./core";
-import { Side } from "./core";
+import { FilePurpose, Side } from "./core";
 import { landOn, rowOf } from "./landing";
 import { say } from "./say";
 
@@ -92,6 +92,31 @@ async function share(name: string, data: BlobPart, type: string) {
     }
   }
   download(name, data, type);
+}
+
+/** Opens the browser's print dialog on `page`, a document of the core's that runs nothing, in a frame of
+ * its own that nobody sees or tabs to. It goes when the next one comes: a browser may still be printing
+ * from it once the dialog has closed. */
+function print(page: Uint8Array) {
+  document.querySelector("iframe[data-print]")?.remove();
+  const frame = document.createElement("iframe");
+  frame.dataset.print = "";
+  frame.setAttribute("aria-hidden", "true");
+  frame.tabIndex = -1;
+  // Laid out, or Safari and Firefox print nothing of it.
+  frame.style.cssText = "position:fixed;left:-100vw;width:100vw;height:100vh;border:0;visibility:hidden";
+  frame.onload = () => {
+    // Printed by some browsers only while it has focus, which goes back to where the person was: a key
+    // pressed after would go to a frame nobody sees.
+    const before = document.activeElement;
+    const back = () => document.activeElement === frame && before instanceof HTMLElement && before.focus();
+    frame.contentWindow?.addEventListener("afterprint", back);
+    frame.contentWindow?.focus();
+    frame.contentWindow?.print();
+    back();
+  };
+  frame.srcdoc = new TextDecoder().decode(page);
+  document.body.append(frame);
 }
 
 /** A reminder due's own buttons: not its text, a button before them that opens what it is about. */
@@ -319,7 +344,8 @@ function apply(turn: Said, early = false): Promise<void> {
   if (!drawn && !early) return Promise.resolve();
   for (const file of turn.files) {
     const bytes = file.bytes as Uint8Array<ArrayBuffer>;
-    if (file.share) void share(file.name, bytes, file.kind);
+    if (file.purpose === FilePurpose.Share) void share(file.name, bytes, file.kind);
+    else if (file.purpose === FilePurpose.Print) print(bytes);
     else download(file.name, bytes, file.kind);
   }
   for (const notice of turn.notices) notify(notice);

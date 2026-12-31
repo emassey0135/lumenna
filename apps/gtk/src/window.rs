@@ -185,7 +185,7 @@ pub fn take(turn: lumenna_ffi::Turn) {
     }
     app.draw();
     for file in &turn.files {
-        crate::settings::save(&app, file);
+        crate::files::take(&app, file);
     }
     // Opening at sign-in is this desktop's to do, as the person chose; the app says how it went.
     if let Some(on) = turn.background {
@@ -858,6 +858,7 @@ impl App {
             "AGPL-3.0-only" => about.set_license_type(gtk::License::Agpl30Only),
             other => about.set_license(other),
         }
+        about.add_legal_section("liblouis", None, gtk::License::Custom, Some(&metadata.credit));
         // Its own title is "About", so Orca never heard whose; focus starts on the version. The
         // command's own name says whose.
         let title = crate::command_title("about");

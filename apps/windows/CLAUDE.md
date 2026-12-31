@@ -128,6 +128,9 @@ store of their own). Everything Win32 is in `src/win/` behind `cfg(windows)`.
   shortcuts from anywhere, this PC's alone, stay the window's.
 - **An event shared goes to Windows' Share sheet** (`sharing.rs`), through the interface an ordinary
   window has it by, packaged or not; where that fails it is saved as an export is.
+- **A page is printed by WebView2** (`win/printing.rs`), its system print dialog, from a hidden view made for it and
+  let go of after `afterprint`: it is another process's window, titled "Microsoft Edge WebView2 - Print". Where
+  a Windows 10 has no WebView2 the page is opened in the browser, and that is said.
 - **Opening at sign-in is the app's background setting** (`background`, `WindowsSignIn`): the
   General page's box and the hint under it are the row's words, its toggle `SettingsEvent::Set`;
   a turn's `background` is carried out on the current user's Run key (`settings::keep_running`)

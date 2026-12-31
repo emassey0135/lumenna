@@ -155,7 +155,7 @@ test("today's buttons are the core's own actions for it, in its order, then its 
   await open(page);
   await place(page, /^Today/);
   const buttons = page.getByRole("main").getByRole("toolbar", { name: "Day" }).getByRole("button");
-  const names = ["New block", "Previous day", "Next day", "Go to day", "Go to now", "Time left", "Undo", "Redo", "Day actions", "Actions"];
+  const names = ["New block", "Previous day", "Next day", "Go to day", "Go to now", "Time left", "Print", "Undo", "Redo", "Day actions", "Actions"];
   await expect(buttons).toHaveCount(names.length);
   for (const [at, name] of names.entries()) await expect(buttons.nth(at)).toHaveAccessibleName(name);
   // One that asks something first says it opens a dialog, its ellipsis no part of its name.
@@ -260,6 +260,40 @@ test("an event is given to the share sheet, and downloads where the browser has 
   const downloading = page.waitForEvent("download");
   await share();
   expect((await downloading).suggestedFilename()).toBe("Dinner.ics");
+});
+
+test("print asks what, opens the browser's dialog on the page alone, and downloads braille", async ({ page }) => {
+  // The dialog is outside the page: this stands in for it, in the frame printed as in the page itself.
+  await page.addInitScript(() => {
+    window.print = () => {
+      const top = window.top as unknown as { printed?: string[] };
+      (top.printed ??= []).push(`${window === window.top ? "page" : "frame"} ${document.title}: ${document.querySelector("h1")?.textContent}`);
+    };
+  });
+  await open(page);
+  await place(page, /^Today/);
+  await addBlock(page, "Standup", "11:30pm");
+  await page.keyboard.press("ControlOrMeta+p");
+  const what = page.getByRole("combobox", { name: "Print" });
+  // What is shown is offered first.
+  await expect(what).toBeFocused();
+  const pick = async (option: RegExp) => {
+    await what.press("ArrowDown");
+    await page.getByRole("option", { name: option }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Print", exact: true }).click();
+    await expect(what).toBeHidden();
+  };
+  await pick(/day/i);
+  const printed = () => page.evaluate(() => (window as unknown as { printed?: string[] }).printed ?? []);
+  await expect.poll(printed).toEqual([expect.stringMatching(/^frame (.+ \d{4}): \1$/)]);
+  await expect(page.locator("iframe[data-print]")).toHaveAttribute("aria-hidden", "true");
+  // The person is where they were, never in the frame.
+  await expect(page.locator("iframe[data-print]")).not.toBeFocused();
+  await page.keyboard.press("ControlOrMeta+p");
+  await expect(what).toBeFocused();
+  const downloading = page.waitForEvent("download");
+  await pick(/braille/i);
+  expect((await downloading).suggestedFilename()).toMatch(/^Lumenna \d{4}-\d{2}-\d{2}\.brf$/);
 });
 
 test("a repeating block asks which occurrences a change is for", async ({ page }) => {

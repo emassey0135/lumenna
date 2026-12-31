@@ -1157,6 +1157,17 @@ erased permanently, which is only ever chosen by name."
     (lumenna--follow)))
 
 ;;;###autoload
+(defun lumenna-print ()
+  "Print a day, a week, a month, a quarter or a year.
+What is made is a page to keep, for a browser to print, or a braille file, to
+emboss; which, and of what, is asked."
+  (interactive)
+  (lumenna--on-a-screen
+    (setq lumenna--acting nil)
+    (lumenna-send (list :Key "print"))
+    (lumenna--follow)))
+
+;;;###autoload
 (defun lumenna-time-left ()
   "Say the timer as it is: what it runs on, how long so far, and what is left.
 The app's Time Left, from anywhere; with no timer running, what a start
@@ -1734,6 +1745,7 @@ RET opens a place or does an action; ? shows every command."
    ("y" (command "redo") lumenna-redo)
    ("n" (command "sync-now") lumenna-sync-now)
    ("T" (command "time-left") lumenna-time-left)
+   ("H" (command "print") lumenna-print)
    ("z" (command "energy-today") lumenna-energy-today)
    ("r" (word :reminders_due) lumenna-reminders-due))
   ((command "settings")

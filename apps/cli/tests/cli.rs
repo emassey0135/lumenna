@@ -807,6 +807,26 @@ fn export_to_standard_output_is_exactly_the_export() {
 }
 
 #[test]
+fn print_writes_a_page_or_braille_of_what_is_asked_and_replaces_nothing_unasked() {
+    let lum = Lum::new();
+    lum.ok(&["block", "add", "Deep work", "--at", "9am", "--minutes", "90", "--date", "2031-06-16"]);
+    let page = lum.ok(&["print", "day", "2031-06-16"]);
+    assert!(page.starts_with("<!DOCTYPE html>") && page.contains("Deep work"), "{page}");
+    lum.ok(&["config", "set", "braille-cells", "32"]);
+    lum.ok(&["config", "set", "braille-contracted", "false"]);
+    let elsewhere = tempfile::tempdir().unwrap();
+    let file = elsewhere.path().join("day.brf");
+    let made = lum.run(&["print", "week", "2031-06-16", "--braille", "-o", file.to_str().unwrap()]);
+    assert!(made.ok && made.stderr.contains("2 braille pages"), "{} {}", made.stdout, made.stderr);
+    let braille = std::fs::read_to_string(&file).unwrap();
+    assert!(braille.contains(",DEEP WORK") && braille.split("\r\n").all(|line| line.len() <= 33), "{braille}");
+    assert!(lum.fails(&["print", "week", "--braille", "-o", file.to_str().unwrap()]).contains("--force"));
+    for none in ["decade", "week braille", "week long"] {
+        assert!(lum.fails(&["print", none]).contains("not a day, week, month, quarter or year"), "{none}");
+    }
+}
+
+#[test]
 fn choosing_where_backups_go_says_what_they_hold() {
     let lum = Lum::new();
     let elsewhere = tempfile::tempdir().unwrap();

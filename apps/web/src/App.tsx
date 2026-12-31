@@ -83,6 +83,7 @@ const APPS_OWN = [
   "go-to-now",
   "go-to-day",
   "time-left",
+  "print",
   "energy-today",
   "sync-now",
 ];

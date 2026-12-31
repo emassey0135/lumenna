@@ -691,6 +691,8 @@ final class LumennaUITests: XCTestCase {
         name.tap()
         name.typeText("Dinner\n")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard went")
+        // Under the fold on the smallest iPhone.
+        if !app.buttons["Event"].exists { app.swipeUp() }
         app.buttons["Event"].tap()
         app.buttons["Add"].tap()
         let block = cell(containing: "Dinner")
@@ -699,6 +701,35 @@ final class LumennaUITests: XCTestCase {
         let sheet = app.otherElements["ActivityListView"].firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 15), app.debugDescription)
         XCTAssertTrue(sheet.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Dinner'")).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    func testPrintAsksWhatAndOpensThePrintSheetAndABrailleFileGoesToFiles() {
+        tab("Today")
+        printing("day")
+        // The system's own, in a process of its own on some versions: known by its Print button and Printer row.
+        let printer = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Printer'")).firstMatch
+        XCTAssertTrue(printer.waitForExistence(timeout: 20), app.debugDescription)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(printer.waitForNonExistence(timeout: 10))
+        printing("a braille file")
+        // Files, asking where to keep it.
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Save', 'Move'}")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 20), app.debugDescription)
+    }
+
+    /// Print, from the day's buttons, then the first it offers that is said as `value`.
+    private func printing(_ value: String) {
+        let button = app.buttons["Print…"].exists ? app.buttons["Print…"] : app.buttons["Print"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), app.debugDescription)
+        button.tap()
+        let choice = app.buttons.matching(NSPredicate(format: "value CONTAINS %@", value)).firstMatch
+        XCTAssertTrue(choice.waitForExistence(timeout: 5), app.debugDescription)
+        choice.tap()
     }
 
     func testABreakCanTakeTasksAndATimerPausesResumesAndStops() {

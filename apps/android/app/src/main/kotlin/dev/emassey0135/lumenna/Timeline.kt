@@ -1,7 +1,5 @@
 package dev.emassey0135.lumenna
 
-import android.content.Context
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -51,7 +48,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
@@ -101,19 +97,6 @@ fun WithTimeline(app: AppModel, drawing: Drawing?, actions: (String) -> List<Row
     }
 }
 
-/** Whether the screen is explored by touch, as TalkBack has it, where what says nothing is in the way. */
-@Composable
-private fun touchExplored(): Boolean {
-    val manager = LocalContext.current.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-    var explored by remember { mutableStateOf(manager.isTouchExplorationEnabled) }
-    DisposableEffect(manager) {
-        val listener = AccessibilityManager.TouchExplorationStateChangeListener { explored = it }
-        manager.addTouchExplorationStateChangeListener(listener)
-        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
-    }
-    return explored
-}
-
 /** What presses on the drawing do: the same for every part of it. */
 private class Presses(val app: AppModel, val actions: (String) -> List<RowAction>, val show: (String) -> Unit)
 
@@ -145,7 +128,7 @@ private fun Timeline(app: AppModel, drawing: Drawing, actions: (String) -> List<
                             }
                         }
                         if (drawing.bannerLines > 0u) Box(Modifier.fillMaxWidth().height(line * drawing.bannerLines.toInt() * 1.3f)) {
-                            drawing.banner.forEach { box -> DrawnBoxView(box, Modifier.placed(box).standsFor(presses, box.key, box.held)) }
+                            drawing.banner.forEach { box -> DrawnBoxView(box, Modifier.placed(box).standsFor(presses, box.key, box.taken)) }
                         }
                     }
                 }
@@ -190,7 +173,7 @@ private fun Space(presses: Presses, drawing: Drawing, ghost: Pair<Int, DrawnBox>
                 val drawn = ghost?.takeIf { it.first == at }?.second ?: given
                 DrawnBoxView(
                     drawn,
-                    Modifier.placed(drawn).drags(presses.app, drawing, given, scroll) { setGhost(it?.let { box -> at to box }) }.standsFor(presses, given.key, given.held),
+                    Modifier.placed(drawn).drags(presses.app, drawing, given, scroll) { setGhost(it?.let { box -> at to box }) }.standsFor(presses, given.key, given.taken),
                 )
             }
         }
@@ -219,10 +202,10 @@ private fun Modifier.heldRing(held: Boolean): Modifier = if (held) border(3.dp, 
  * Enter does; a long press gives its actions.
  */
 @Composable
-private fun Modifier.standsFor(presses: Presses, key: String, held: Boolean): Modifier {
+private fun Modifier.standsFor(presses: Presses, key: String, inHand: Boolean): Modifier {
     if (key.isEmpty()) return this
     var menu by remember(key) { mutableStateOf(false) }
-    val now by rememberUpdatedState(held)
+    val now by rememberUpdatedState(inHand)
     if (menu) DropdownMenu(expanded = true, onDismissRequest = { menu = false }) {
         presses.actions(key).forEach { action ->
             DropdownMenuItem(

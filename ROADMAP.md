@@ -75,36 +75,18 @@ Done, but for what needs files or accounts of other companies' apps:
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
 - **A text timeline in Emacs**, a line per quarter or half hour, beside the listing as the other apps
   draw the day (`records::drawing`): from the same core text as the braille's below.
-- **Printing** a day, a week or a month. The core writes one HTML document, with real headings
-  and tables and the timeline to scale; no script, nothing loaded from anywhere, every word
-  escaped, since an event's are other people's. The platform prints it: the system's web view on
-  Apple and Android (Android's gives no page numbers and takes no landscape from the page), the
-  browser's own print on the web, WebView2's print dialog on Windows, or the browser where a
-  Windows 10 has no WebView2; the browser on GTK, whose own printing is drawn page by page with
-  Cairo. `lum`, Emacs and the braille devices save the file. HTML rather than PDF (decided
-  2026-12-30): the system finds the fonts, emoji and other alphabets, it is read at any size, and
-  most print dialogs save a PDF anyway. First try a month's grid across pages on every platform;
-  if it breaks badly, the core makes tagged PDFs with Typst instead.
-- **The same as braille**, a BRF file laid out for braille and not made from the page: a day is a
-  line per block, its time first, what runs over indented; a week a heading per day; a month a
-  grid of dates (seven columns of five cells, within 40) marking the days that hold something,
-  then those days listed; and, if asked for, a proportional timeline: a line per half hour (or quarter
+- **A proportional timeline in the braille files**, if asked for: a line per half hour (or quarter
   hour, or hour), its time first, then a solid bar as long as the block lasts, the title beside
   its start, a second bar beside the first where blocks overlap, and nothing where time is free. The
   bars keep to columns of their own, explained in a key, or their dots would be read as letters.
   Made of ordinary cells, so any embosser takes it; smooth lines need a graphics embosser or swell
   paper, and wait until someone who has one asks (then BANA's tactile graphics guidelines). The
-  list is still what a one-line display opens on. A sample day is read by a braille reader before
-  it is built. Cells in a line, lines on a page (40 and 25 at first) and the braille table are
-  settings, the tables English alone at first (UEB, contracted and uncontracted). Translated by
-  **louis-rs**, which replaces liblouis (0.4.4, in beta, tried on 2026-12-30): UEB contracted takes
-  23 MB while it is loaded and uncontracted 8, German, French and Japanese up to 30, so it is let
-  go of once the file is made, on the 256 MB readers above all; it loads in a hundredth of a
-  second on a Mac, runs in WebAssembly, and adds some 4 MB with every table, less with only those
-  offered. It is LGPL, which an app whose source is open may link, its notice and licence shown
-  with the app's.
-  Still to try: its memory and speed on a reader itself. Not eBraille (`.ebrl`), which leaves
-  embossing to a later version.
+  list is still what a one-line display opens on. **A sample day is read by a braille reader before
+  it is built.**
+- **Printing and braille files, still to try**: the memory and speed of a braille file on a reader itself (contracted
+  braille takes 23 MB while its table is loaded); a page on paper from each platform, a month's grid above all
+  (if it breaks badly, the core makes tagged PDFs with Typst instead). Braille is UEB alone until Lumenna is
+  translated. Not eBraille (`.ebrl`), which leaves embossing to a later version.
 - **Invitations**, shown and answered, are two-way calendar sync's (6), since they need the
   person's calendar account. Until then an invitation is accepted in
   the account's own app, and read-only import shows it beside the blocks.

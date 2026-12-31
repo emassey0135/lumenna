@@ -1161,6 +1161,8 @@ pub(crate) fn read_settings<D: ReadDoc>(r: &Reader<'_, D>) -> Settings {
             keys.iter().filter_map(|k| list.map(k)).filter_map(|t| read_trigger(&t)).collect()
         })
     };
+    // One no build of ours lays a page out by is passed over.
+    let whole = |key: &str, taken: &std::ops::RangeInclusive<u32>| r.int(key).and_then(|n| u32::try_from(n).ok()).filter(|n| taken.contains(n));
     let task_reminders = triggers("default_task_reminders", &defaults.default_task_reminders);
     let block_reminders = triggers("default_block_reminders", &defaults.default_block_reminders);
     Settings {
@@ -1185,6 +1187,11 @@ pub(crate) fn read_settings<D: ReadDoc>(r: &Reader<'_, D>) -> Settings {
             .unwrap_or(defaults.week_start),
         week_numbers: r.bool("week_numbers").unwrap_or(defaults.week_numbers),
         period: r.string("period").and_then(|word| lumenna_core::period::Period::read(&word)).unwrap_or(defaults.period),
+        braille: lumenna_core::model::BraillePage {
+            cells: whole("braille_cells", &lumenna_core::model::BraillePage::CELLS).unwrap_or(defaults.braille.cells),
+            lines: whole("braille_lines", &lumenna_core::model::BraillePage::LINES).unwrap_or(defaults.braille.lines),
+            contracted: r.bool("braille_contracted").unwrap_or(defaults.braille.contracted),
+        },
         drawing: r.string("drawing").and_then(|word| lumenna_core::model::Drawn::read(&word)).unwrap_or(defaults.drawing),
         task_order: match r.string("task_order").as_deref() {
             Some("added") => lumenna_core::filter::Sort::Added,
@@ -1252,6 +1259,9 @@ pub(crate) fn write_settings<T: Transactable>(
     w.set_bool("week_numbers", before.map(|b| b.week_numbers), now.week_numbers)?;
     w.set_string("period", before.map(|b| b.period.as_str()), now.period.as_str())?;
     w.set_string("drawing", before.map(|b| b.drawing.as_str()), now.drawing.as_str())?;
+    w.set_int("braille_cells", before.map(|b| i64::from(b.braille.cells)), i64::from(now.braille.cells))?;
+    w.set_int("braille_lines", before.map(|b| i64::from(b.braille.lines)), i64::from(now.braille.lines))?;
+    w.set_bool("braille_contracted", before.map(|b| b.braille.contracted), now.braille.contracted)?;
     let weights = |c: &Coefficients| {
         [
             ("due", c.due),

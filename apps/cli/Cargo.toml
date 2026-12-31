@@ -23,6 +23,7 @@ lumenna-parse.workspace = true
 lumenna-records.workspace = true
 lumenna-store.workspace = true
 lumenna-app = { path = "../../crates/app" }
+lumenna-print.workspace = true
 lumenna-host = { path = "../../crates/host", features = ["sync", "rpc"] }
 lumenna-ffi = { path = "../../crates/ffi", features = ["rpc"] }
 lumenna-sync = { path = "../../crates/sync" }

@@ -129,7 +129,7 @@ const ACTION_COMMANDS: &[(ActionKind, &str)] = &[
 
 /// The letter of each settings page, by `SettingsPage::id`.
 const PAGE_LETTERS: &[(&str, &str)] =
-    &[("general", "g"), ("planning", "p"), ("reminders", "m"), ("devices", "d"), ("backups", "b"), ("export", "e"), ("energy", "n"), ("accounts", "a")];
+    &[("general", "g"), ("planning", "p"), ("reminders", "m"), ("devices", "d"), ("backups", "b"), ("export", "e"), ("energy", "n"), ("braille", "l"), ("accounts", "a")];
 
 /// The letter of each settings page's button, by `SettingsButton::id`, and of pairing's two ways on
 /// the devices screen that button opens: `find` keeps Pair a Device's own letter, the way most take,
@@ -172,6 +172,8 @@ const COMMAND_LETTERS: &[(&str, &str)] = &[
     ("go-review", "v"),
     ("go-report", "g"),
     ("time-left", "d"),
+    // Hard copy.
+    ("print", "h"),
     ("energy-today", "z"),
     ("go-trash", "x"),
     ("projects", "p"),

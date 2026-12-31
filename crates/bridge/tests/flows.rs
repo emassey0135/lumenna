@@ -1461,7 +1461,7 @@ fn an_event_is_shared_as_a_file_and_one_with_notes_asks_whether_they_go() {
     let (row, offered) = share(&app, "Dentist");
     let shell = app.send(Event::ActOn(row, offered.unwrap()));
     let shared = file(&shell).expect("a file");
-    assert!(shared.share && shared.name == "Dentist.ics", "{shared:?}");
+    assert!(shared.purpose == lumenna_app::FilePurpose::Share && shared.name == "Dentist.ics", "{shared:?}");
     assert!(said(&shell).is_empty(), "the share sheet says itself");
 
     let (row, offered) = share(&app, "Review");
@@ -3967,6 +3967,56 @@ fn weeks_are_numbered_where_the_person_has_them_numbered_and_open_on_what_they_c
 }
 
 #[test]
+fn print_asks_which_what_is_shown_first_and_whether_as_braille() {
+    use lumenna_app::FilePurpose;
+    let mut app = App::new();
+    app.send(Event::Clock(lumenna_records::proposals::TimeStyle::TwelveHour));
+    block(&mut app, "Write", "09:00", "2031-06-16", None);
+    app.send(Event::Key("go-to-day".to_owned()));
+    app.send(Event::Answer(Answer::Text { text: "2031-06-16".to_owned() }));
+    let asked = |app: &mut App| {
+        app.send(Event::Key("print".to_owned()));
+        app.view().asking.unwrap().choices.unwrap().choices.into_iter().map(|choice| (choice.id, choice.title)).collect::<Vec<_>>()
+    };
+    let choice = |id: &str, title: &str| (id.to_owned(), title.to_owned());
+    let (day, week, month) = ("Monday 16 June 2031", "16 to 22 June 2031", "June 2031");
+    assert_eq!(
+        asked(&mut app),
+        [choice("day", day), choice("week", week), choice("month", month), choice("day braille", day), choice("week braille", week), choice("month braille", month)]
+    );
+    let print = |app: &mut App, id: &str| {
+        let shell = app.send(Event::Answer(Answer::Picked { id: id.to_owned(), length: None }));
+        assert!(app.view().asking.is_none());
+        let file = shell.iter().find_map(|effect| if let Shell::Save(file) = effect { Some(file.clone()) } else { None }).unwrap();
+        (file.name, file.purpose, String::from_utf8(file.bytes).unwrap(), said(&shell).first().map(|said| (*said).to_owned()))
+    };
+    // Where nothing prints it, it is a page to keep.
+    let (name, purpose, page, words) = print(&mut app, "day");
+    assert_eq!((name.as_str(), purpose), ("Lumenna 2031-06-16.html", FilePurpose::Keep));
+    assert!(page.contains("9:00 AM to 10:00 AM, Write"), "{page}");
+    assert_eq!(words.unwrap(), "Made Lumenna 2031-06-16.html, a page to print from a browser");
+    app.send(Event::Abilities(lumenna_app::Abilities { prints: true, ..Default::default() }));
+    asked(&mut app);
+    let (_, purpose, _, words) = print(&mut app, "day");
+    assert_eq!((purpose, words), (FilePurpose::Print, None), "the platform's dialog says it is there");
+    asked(&mut app);
+    let (name, purpose, brf, words) = print(&mut app, "week braille");
+    assert_eq!((name.as_str(), purpose), ("Lumenna week of 2031-06-16.brf", FilePurpose::Keep));
+    assert!(brf.is_ascii() && brf.contains(",WRITE"), "{brf}");
+    assert_eq!(words.unwrap(), "Made Lumenna week of 2031-06-16.brf, 2 braille pages");
+
+    app.send(Event::Key("show-quarter".to_owned()));
+    let titles: Vec<String> = asked(&mut app).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(titles[..4], ["quarter", "day", "week", "month"], "what is shown first");
+    app.send(Event::Cancel);
+    // A watch keeps no files, so has nothing to print.
+    let offers = |app: &App| app.view().screen_actions.iter().any(|action| action.id == "print");
+    assert!(offers(&app));
+    app.send(Event::Abilities(lumenna_app::Abilities { files: false, ..Default::default() }));
+    assert!(!offers(&app));
+}
+
+#[test]
 fn the_day_and_the_weeks_are_drawn_for_a_shell_that_draws_and_a_block_dragged_there_is_moved_as_its_form_moves_it() {
     use lumenna_records::drawing::{BoxLook, Grip, dragged};
     let mut app = App::new();
@@ -5784,19 +5834,17 @@ fn a_letter_a_sitting_lacks_is_its_tasks_but_where_the_sitting_or_the_day_has_on
         let bar = offered_now(menu_bar(Some(&Place::Today), false, false), &app.view());
         bar.into_iter().filter(|menu| menu.id != "screen").flat_map(|menu| menu.items).find(|item| item.id == id).map(|item| item.hot_key)
     };
-    for (letter, kind, id) in [("b", ActionKind::PutInBlock, "put-in-block"), ("h", ActionKind::MoveToSection, "move-to-section")] {
-        app.send(letter_on(row(), letter));
-        let action = app.view().asking.unwrap().action.unwrap();
-        assert_eq!((action.kind, action.target.as_str()), (kind, task.as_str()));
-        app.send(Event::Cancel);
-        assert!(help(&app).iter().any(|line| line.starts_with(&format!("{letter}: "))), "{:?}", help(&app));
-        assert_eq!(hot(&app, id), Some(true));
-    }
+    app.send(letter_on(row(), "b"));
+    let action = app.view().asking.unwrap().action.unwrap();
+    assert_eq!((action.kind, action.target.as_str()), (ActionKind::PutInBlock, task.as_str()));
+    app.send(Event::Cancel);
+    assert!(help(&app).iter().any(|line| line.starts_with("b: ")), "{:?}", help(&app));
+    assert_eq!(hot(&app, "put-in-block"), Some(true));
     app.send(letter_on(row(), "m"));
     assert_eq!(app.view().asking.unwrap().action.unwrap().kind, ActionKind::LogMinutes, "the sitting's own");
     app.send(Event::Cancel);
-    // Stop Timer's with none running, and What Should I Work On?'s on another day.
-    for (letter, id) in [("t", "move-to-top"), ("w", "wait-for"), ("m", "move-to-project"), ("s", "make-subtask")] {
+    // Stop Timer's with none running, What Should I Work On?'s on another day, and Print's.
+    for (letter, id) in [("h", "move-to-section"), ("t", "move-to-top"), ("w", "wait-for"), ("m", "move-to-project"), ("s", "make-subtask")] {
         assert!(matches!(hot(&app, id), None | Some(false)), "{id} is in the menu without {letter}");
     }
     app.send(letter_on(row(), "w"));

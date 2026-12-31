@@ -35,7 +35,7 @@ use windows::Win32::UI::Controls::{EM_SETSEL, EM_UNDO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
-use lumenna_app::{Abilities, ActingOn, Capitals};
+use lumenna_app::{Abilities, ActingOn, Capitals, FilePurpose};
 use lumenna_ffi::ShellEvent;
 
 use super::asking;
@@ -195,7 +195,7 @@ thread_local! {
 
 /// The app, if it has started. Cloned out, so no borrow is held while it runs — window
 /// procedures are re-entered whenever a control sends a notification.
-fn app() -> Option<Rc<App>> {
+pub fn app() -> Option<Rc<App>> {
     APP.with(|app| app.borrow().clone())
 }
 
@@ -388,7 +388,7 @@ impl App {
         // lines leave it out.
         crux.send(ShellEvent::Checkboxes(true));
         // What a shell that never says can, links, and it comes with a `lum` for Claude Desktop.
-        crux.send(ShellEvent::Abilities(Abilities { links: true, claude_desktop: true, draws: true, ..Abilities::default() }));
+        crux.send(ShellEvent::Abilities(Abilities { links: true, claude_desktop: true, draws: true, prints: true, ..Abilities::default() }));
         // How pairing's sentences call this device; it finds devices on its own network.
         crux.send(ShellEvent::PairingAs { called: super::words().this_device.clone(), nearby: true });
         // Whether it opens at sign-in, the app's setting of keeping Lumenna running.
@@ -612,13 +612,13 @@ impl App {
                 }
             });
         }
-        // An export the app made, saved where the person chooses, and an event for somebody else
-        // given to the Share sheet, once this turn is drawn.
+        // An export the app made, saved where the person chooses, an event for somebody else given to
+        // the Share sheet, and a page to print, once this turn is drawn.
         for file in turn.files {
-            self.defer(move |app| {
-                if !file.share || sharing::share(app.owner(), &file).is_err() {
-                    settings::save(app.owner(), &file);
-                }
+            self.defer(move |app| match file.purpose {
+                FilePurpose::Print => super::printing::print(app.owner(), file),
+                FilePurpose::Share if sharing::share(app.owner(), &file).is_ok() => {}
+                FilePurpose::Keep | FilePurpose::Share => settings::save(app.owner(), &file),
             });
         }
         let opens = (turn.view.block_form.is_some() && form.is_none())
@@ -1336,12 +1336,13 @@ impl App {
     fn about(&self) {
         let m = &super::words().metadata;
         let text = format!(
-            "{} {}\n{}.\n\n{}, {}\n{}\n{}\n\n{}",
+            "{} {}\n{}.\n\n{}, {}\n{}\n{}\n{}\n\n{}",
             m.name,
             m.version,
             m.description,
             m.publisher,
             m.licence,
+            m.credit,
             m.homepage,
             m.issues,
             lumenna_app::words::data_folder(&self.directory.display().to_string())

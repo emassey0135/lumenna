@@ -346,7 +346,7 @@ impl Maker<'_> {
                 let leaves = (from - travel).max(0);
                 boxes.push(DrawnBox { look: BoxLook::Travel, top: share(leaves, DAY), height: share(from - leaves, DAY), ..place.clone() });
             }
-            let (moves, stretches) = self.gives(block, *from);
+            let (moves, stretches) = self.gives(block, *from, *to);
             let line = |text: &str, emoji: Option<String>| DrawnLine { text: text.to_owned(), emoji, swatch: None };
             boxes.push(DrawnBox {
                 block: Some(block.id.clone()),
@@ -374,14 +374,16 @@ impl Maker<'_> {
     /// Whether `block`, which starts `from` minutes into the day shown, can be dragged to another
     /// time, and its end for another length: not where its source sets them, nor one held to another
     /// place's clock, whose day there the move could change, nor one of last night's.
-    fn gives(&self, block: &PlanBlock, from: i64) -> (bool, bool) {
+    fn gives(&self, block: &PlanBlock, from: i64, to: i64) -> (bool, bool) {
         if block.own_start.is_some() || from < 0 {
             return (false, false);
         }
+        // The clocks change in it: moved, it would end at another hour than it is drawn to.
+        let changes = to - from != i64::from(block.duration_mins);
         let Some(series) = block.series.parse().ok().and_then(|id| self.snapshot.series.get(&id)) else { return (false, false) };
         let its_sources = crate::fields::its_sources(series, block.repeats);
         let given = |key: &str| !its_sources.iter().any(|sources| sources == key);
-        (given("start"), given("minutes"))
+        (given("start") && !changes, given("minutes"))
     }
 
     /// The hours down the side, midnight left out: it is the top edge.
@@ -776,6 +778,7 @@ mod tests {
         let drawn = day(&snapshot, &plan, &now, TimeStyle::TwentyFourHour);
         let night = blocks(&drawn)[0];
         assert_eq!((night.start, night.end), (60, 210), "2:30 is 3:30");
+        assert!(!night.moves && night.stretches, "elsewhere in the day it would end as long after as it lasts");
         let lasts = |end| lasting(&plan.blocks[0], end, now.time_zone());
         assert_eq!((lasts(night.end), lasts(240), lasts(115), lasts(60)), (Some(90), Some(120), Some(55), None));
     }

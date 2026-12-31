@@ -159,11 +159,15 @@ pub struct Abilities {
     /// device, nor a client of text.
     #[serde(default)]
     pub draws: bool,
+    /// Whether it prints a page of HTML (`FilePurpose::Print`), by its platform's own printing or in the
+    /// browser. One that does not (a braille device, Emacs) saves the page.
+    #[serde(default)]
+    pub prints: bool,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false, prints: false }
     }
 }
 
@@ -173,6 +177,9 @@ fn yes() -> bool {
 
 /// The settings a shell keeping no backup folder has no use for.
 const BACKUP_FOLDER_SETTINGS: &[&str] = &["backup-every", "backup-keep", "backup-dir"];
+
+/// Those one that saves no files has none for.
+const BRAILLE_FILE_SETTINGS: &[&str] = &["braille-cells", "braille-lines", "braille-contracted"];
 
 /// Those one that takes no links has none for.
 const LINK_SETTINGS: &[&str] = &["links", "link-token"];
@@ -193,7 +200,9 @@ impl Abilities {
 
     /// Whether a shell that can do this has a use for the setting `key`.
     fn uses(self, key: &str) -> bool {
-        (self.backup_folder || !BACKUP_FOLDER_SETTINGS.contains(&key)) && (self.links || !LINK_SETTINGS.contains(&key))
+        (self.backup_folder || !BACKUP_FOLDER_SETTINGS.contains(&key))
+            && (self.links || !LINK_SETTINGS.contains(&key))
+            && (self.files || !BRAILLE_FILE_SETTINGS.contains(&key))
     }
 }
 
@@ -258,7 +267,22 @@ pub struct SettingsView {
     pub words: SettingWords,
 }
 
-/// A file for the shell to save, a backup or an export, or to share, an event.
+/// What a file is for.
+#[boltffi::data]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilePurpose {
+    /// To keep: saved where the person says.
+    Keep,
+    /// For somebody else: handed to the platform's own share sheet, where it has one, and saved as any
+    /// file where it has none.
+    Share,
+    /// To print: a page of HTML, given to the platform's own printing. Only a shell that prints
+    /// (`Abilities::prints`) is given one for this; any other is given it to keep.
+    Print,
+}
+
+/// A file for the shell to save, a backup or an export, to share, an event, or to print, a day.
 #[boltffi::data]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SaveFile {
@@ -269,9 +293,8 @@ pub struct SaveFile {
     pub bytes: Vec<u8>,
     /// Its media type.
     pub kind: String,
-    /// Whether it is for somebody else: handed to the platform's own share sheet, where it has one,
-    /// and saved as any file where it has none.
-    pub share: bool,
+    /// What it is for.
+    pub purpose: FilePurpose,
     /// The screen that asked for it.
     pub screen: u32,
 }
@@ -454,10 +477,11 @@ impl Lumenna {
         }
     }
 
-    pub(crate) fn saved(&self, result: Result<(SaveFile, String), LumennaError>) -> Command<Effect, Event> {
+    pub(crate) fn saved(&self, result: Result<(SaveFile, String), LumennaError>, prints: bool) -> Command<Effect, Event> {
         match result {
-            // A share sheet says itself that it opened.
-            Ok((file, _)) if file.share => Command::notify_shell(file).into(),
+            // A share sheet and a print dialog say themselves that they opened.
+            Ok((file, _)) if file.purpose == FilePurpose::Share || (file.purpose == FilePurpose::Print && prints) => Command::notify_shell(file).into(),
+            Ok((file, said)) if file.purpose == FilePurpose::Print => self.saved(Ok((SaveFile { purpose: FilePurpose::Keep, ..file }, said)), prints),
             Ok((file, said)) => {
                 let save: Command<Effect, Event> = Command::notify_shell(file).into();
                 save.and(say(said))

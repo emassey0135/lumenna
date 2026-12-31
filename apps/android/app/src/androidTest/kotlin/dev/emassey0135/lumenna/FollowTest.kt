@@ -95,7 +95,7 @@ class FollowTest {
         rule.waitForIdle()
     }
 
-    private fun row(title: String, substring: Boolean = false): SemanticsNodeInteraction = rule.onNode(
+    private fun row(title: String, substring: Boolean = false): SemanticsNodeInteraction = rule.rowInView(
         SemanticsMatcher("row titled $title") { node ->
             node.config.getOrNull(RowTitle)?.let { if (substring) title in it else it == title } == true
         },

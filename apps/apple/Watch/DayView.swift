@@ -11,6 +11,7 @@ struct DayView: View {
     @EnvironmentObject private var asker: WatchAsker
     @StateObject private var model: DayModel
     @AccessibilityFocusState private var spoken: String?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     init(core: Core) {
         _model = StateObject(wrappedValue: DayModel(core: core))
@@ -20,7 +21,7 @@ struct DayView: View {
         ScrollViewReader { scroller in
             List {
                 if !model.heading.isEmpty { heading }
-                if let drawing = model.drawing { DayBar(drawing: drawing) }
+                if let drawing = model.drawing, !voiceOver || drawing.overTouchReader { DayBar(drawing: drawing) }
                 ForEach(model.shown) { row in
                     rowView(row.item, line: row.line)
                         .accessibilityFocused($spoken, equals: row.id)

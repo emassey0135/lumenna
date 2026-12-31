@@ -112,7 +112,7 @@ class LumennaTest {
 
     /** A row, by its title. */
     private fun row(title: String, substring: Boolean = false): SemanticsNodeInteraction =
-        rule.onNode(titled(title, substring))
+        rule.rowInView(titled(title, substring))
 
     private fun titled(title: String, substring: Boolean = false) = SemanticsMatcher("row titled $title") { node ->
         node.config.getOrNull(RowTitle)?.let { if (substring) title in it else it == title } == true
@@ -810,6 +810,21 @@ class LumennaTest {
     }
 
     @Test
+    fun printAsksWhatAndGivesThePageToAndroidsOwnPrinting() {
+        val printing = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(android.print.PrintManager::class.java)
+        val before = printing.printJobs.size
+        tab("Today")
+        rule.runOnIdle { core.app.send(ShellEvent.Key("print")) }
+        rule.waitForIdle()
+        val choices = requireNotNull(core.app.view.value!!.asking!!.choices).choices
+        rule.runOnIdle { core.app.send(ShellEvent.Answer(dev.emassey0135.lumenna.app.Answer.Picked(choices.first().id, null))) }
+        // Android's dialog is the print spooler's: what the app gave it is a job of the app's own.
+        rule.waitUntil(20_000) { printing.printJobs.size > before }
+        assertTrue(printing.printJobs.map { it.info.label }.toString(), printing.printJobs.any { it.info.label.startsWith("Lumenna 20") })
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+    }
+
+    @Test
     fun aNewBlockWithNoTimeOfDayAsksHowManyDays() {
         tab("Today")
         press("New block")
@@ -1292,7 +1307,7 @@ class LumennaTest {
         tab("Settings")
         row("Planning").performClick()
         rule.waitForIdle()
-        rule.onNode(hasText("Announcements") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Role)).performClick()
+        rule.onNode(hasText("Announcements") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Role)).performScrollTo().performClick()
         rule.waitForIdle()
         val full = hasText("Full sentences") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
         assertEquals(true, rule.onNode(full).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected))

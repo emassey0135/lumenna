@@ -80,7 +80,7 @@ pub use host::{Arrival, For, HostAnswer, HostRequest, Importing, Took, Watch, Wr
 pub use list::{Asks, Item, Offered};
 pub use proposal::{ProposalEvent, ProposalView};
 use settings::open_back;
-pub use settings::{Abilities, Background, BackgroundEvent, Opening, SaveFile, SettingsEvent, SettingsView};
+pub use settings::{Abilities, Background, BackgroundEvent, FilePurpose, Opening, SaveFile, SettingsEvent, SettingsView};
 pub use due::{Due, DueEvent, Notice};
 pub use network::{DevicesEvent, DevicesView, NetworkAnswer, NetworkRequest, PairEvent};
 pub use view::{Asking, ListView, ViewModel};
@@ -740,6 +740,7 @@ impl Lumenna {
                     self.day_move(step, model)
                 }
                 "go-to-day" => self.day_move(DayMove::Ask, model),
+                "print" => self.print(model),
                 go => {
                     if let Some((_, period)) = weeks::SHOWS.iter().find(|(id, _)| *id == go) {
                         model.went += 1;
@@ -962,7 +963,7 @@ impl Lumenna {
             Event::Answered(HostAnswer::Devices(result)) => self.devices_listed(result, model),
             Event::Answered(HostAnswer::Found(result, store)) => self.found(result, store, model),
             Event::Answered(HostAnswer::Listed(result)) => self.listed(result, model),
-            Event::Answered(HostAnswer::Saved(result)) => self.saved(*result),
+            Event::Answered(HostAnswer::Saved(result)) => self.saved(*result, model.abilities.prints),
             Event::Answered(HostAnswer::Imported(result, store)) => self.imported(*result, store, model),
             Event::Answered(HostAnswer::Followed(result, back, store)) => self.imported(result.map(crate::host::Took::Said), store, model).and(open_back(back)),
             Event::CloseReminders => {

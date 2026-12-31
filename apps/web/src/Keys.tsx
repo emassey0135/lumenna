@@ -51,6 +51,8 @@ export const WEB: Record<string, string[]> = {
   "go-to-day": ["Alt+Shift+G"],
   // R for remaining: T and L are the browser's. Ctrl+Shift+T reopens a closed tab.
   "time-left": ["Alt+Shift+R"],
+  // The browser's own, which would print the page: the app has Lumenna's day to print instead.
+  print: ["Ctrl+P"],
   // H for how one is today: E is Settings', N the browser's.
   "energy-today": ["Alt+Shift+H"],
   "keyboard-help": ["?"],

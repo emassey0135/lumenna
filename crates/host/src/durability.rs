@@ -211,26 +211,25 @@ impl Lumenna {
                 ExportFormat::TodoTxt => export::todo_txt(&snapshot, &now),
             })
         })?;
-        let word = format.word();
         let notices: Vec<String> = format.leaves_out().map(str::to_owned).into_iter().collect();
+        self.exported(format.word(), content, notices, path, replace)
+    }
+
+    /// `content`, of the format `word`, written to `path` for the person, or returned as
+    /// [`Exported::content`] when there is none.
+    ///
+    /// # Errors
+    ///
+    /// If the file cannot be written, or is there already and `replace` is not said.
+    pub fn exported(&self, word: &str, content: String, notices: Vec<String>, path: Option<String>, replace: bool) -> Result<Exported> {
+        let format = word.to_owned();
         let Some(path) = path else {
-            return Ok(Exported {
-                announcement: format!("Exported as {word}"),
-                notices,
-                format: word.to_owned(),
-                path: None,
-                content: Some(content),
-            });
+            return Ok(Exported { announcement: format!("Exported as {word}"), notices, format, path: None, content: Some(content) });
         };
         let file = Path::new(&path);
         self.write_out(file, &content, replace)?;
-        Ok(Exported {
-            announcement: format!("Exported as {word} to {}", file.display()),
-            notices,
-            format: word.to_owned(),
-            path: Some(file.display().to_string()),
-            content: None,
-        })
+        let path = file.display().to_string();
+        Ok(Exported { announcement: format!("Exported as {word} to {path}"), notices, format, path: Some(path), content: None })
     }
 
     /// Writes `content` to `file` for the person, outside the profile.

@@ -3,6 +3,7 @@
 import json
 import os
 import unittest
+from urllib.parse import unquote
 from pathlib import Path
 
 from harness import Atspi, Session, pump
@@ -59,6 +60,57 @@ class DrawnDayTest(unittest.TestCase):
             mouse.button(down)
         pump(1.5)
         self.assertIn("Deep work", session.active_window())
+
+
+class FilesTest(unittest.TestCase):
+    """What the app makes for paper and for somebody else."""
+
+    def setUp(self):
+        self.session = Session([("block", "add", "Dinner", "--at", "23:00", "--minutes", "30", "--kind", "event")])
+        self.addCleanup(self.session.close)
+        self.session.press("Control+1", wait=1.5)
+
+    def wait_for_file_dialog(self):
+        """Where to save a file is asked by the desktop's portal, in a window of its own."""
+        for _ in range(100):
+            apps = [Atspi.get_desktop(0).get_child_at_index(at) for at in range(Atspi.get_desktop(0).get_child_count())]
+            windows = [app.get_child_at_index(at).get_name() for app in apps if app for at in range(app.get_child_count())]
+            if "Export" in windows:
+                self.session.press("Escape")
+                return
+            pump(0.1)
+        self.fail(f"nothing asks where to save: {windows}")
+
+    def test_a_page_opens_in_the_browser_and_a_braille_file_asks_where_to_go(self):
+        self.session.press("Control+p")
+        self.session.wait_for_window("Print")
+        self.session.said(within=0)
+        self.session.press("Return")
+        self.assertIn("Opened in your browser, to print from there", self.session.said())
+        opened = (Path(os.environ["LUMENNA_HEADLESS"]) / "opened").read_text().splitlines()[-1]
+        page = Path(unquote(opened.removeprefix("file://")))
+        self.assertRegex(page.name, r"^Lumenna \d{4}-\d\d-\d\d\.html$")
+        self.assertIn("Dinner", page.read_text())
+        self.assertEqual(page.parent.stat().st_mode & 0o77, 0, "its folder is its user's alone")
+        self.session.press("Control+p")
+        self.session.wait_for_window("Print")
+        # After the day, the week and the month to print, the day as braille.
+        self.session.press("Down", "Down", "Down")
+        self.assertIn("a braille file, to emboss", self.session.focus())
+        self.session.press("Return")
+        self.wait_for_file_dialog()
+
+    def test_an_event_shared_asks_where_to_go_as_there_is_no_share_sheet(self):
+        dinner = next(row for row in range(8) if "Dinner" in self.session.focus() or self.session.press("Down"))
+        self.assertLess(dinner, 7)
+        self.session.press("Shift+F10")
+        for _ in range(20):
+            if self.session.menu_item().startswith("Share Event"):
+                break
+            self.session.press("Down")
+        self.assertTrue(self.session.menu_item().startswith("Share Event"), self.session.menu_item())
+        self.session.press("Return")
+        self.wait_for_file_dialog()
 
 
 class DayTest(unittest.TestCase):

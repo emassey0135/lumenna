@@ -28,6 +28,7 @@ mod reminders;
 mod rows;
 mod scroll;
 mod settings;
+mod printing;
 mod sharing;
 mod shell;
 mod shortcuts;

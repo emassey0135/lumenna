@@ -27,6 +27,8 @@ import UIKit
     @objc optional func showPeriod(_ command: UICommand)
     /// Time Left: the timer as it is, said (the core's `time-left`).
     @objc optional func timeLeft()
+    /// Print: the core's question of what.
+    @objc optional func printPage()
     /// The Task menu's: the command's own on the task in front.
     @objc optional func runOnTask(_ command: UICommand)
     @objc optional func saveChanges()
@@ -79,6 +81,7 @@ enum KeyboardCommands {
         case "go-to-now": #selector(CommandActions.goToNow)
         case "go-to-day": #selector(CommandActions.goToDay)
         case "time-left": #selector(CommandActions.timeLeft)
+        case "print": #selector(CommandActions.printPage)
         case _ where id.hasPrefix("show-"): #selector(CommandActions.showPeriod(_:))
         case _ where Commands.place(id) != nil: #selector(CommandActions.goToPlace(_:))
         case _ where LumennaApp.settingsPageOf(command: id) != nil: #selector(CommandActions.showSettingsPage(_:))

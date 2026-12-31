@@ -56,7 +56,7 @@ final class AppModel {
         // an About of its own, so About is a settings page. The Mac does all of
         // it, and has its About box. Each opens a block's place in Apple's Maps.
         #if os(watchOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true, prints: false)))
         #elseif os(macOS)
         // The direct download carries `lum`, which Claude Desktop runs; the App Store edition has none.
         #if APP_STORE
@@ -64,9 +64,9 @@ final class AppModel {
         #else
         let claudeDesktop = true
         #endif
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true, draws: true)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true, draws: true, prints: true)))
         #else
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true, prints: true)))
         #endif
         #if os(macOS)
         if ProcessInfo.processInfo.environment["LUMENNA_NO_SYNC"] != nil {
@@ -189,16 +189,17 @@ final class AppModel {
         view = turn.view
         lines = turn.lines
         NotificationCenter.default.post(name: AppModel.shown, object: self)
-        if let file = turn.files.first(where: { !$0.share }), let wanted = fileWanted {
+        var files = turn.files
+        if let wanted = fileWanted, let at = files.firstIndex(where: { $0.purpose == .keep }) {
             fileWanted = nil
-            wanted.then(file)
+            wanted.then(files.remove(at: at))
         }
         // Said after the screens have drawn and moved focus, queued behind what VoiceOver is
         // saying, so neither cuts the other off.
         for said in turn.said { Announcer.say(said) }
         for opening in turn.opening { Outside.open(opening) }
         #if !os(watchOS)
-        for file in turn.files where file.share { MainActor.assumeIsolated { Sharing.share(file) } }
+        for file in files { MainActor.assumeIsolated { FileOut.take(file) } }
         #endif
         #if os(macOS)
         // What the person chose for opening at login: the system's to do, and the app told how

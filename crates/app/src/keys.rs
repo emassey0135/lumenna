@@ -73,6 +73,7 @@ pub const SHARED: &[Shortcut] = &[
     key(Group::File, "new-block", "New Block", &["Ctrl+Shift+N"]),
     key(Group::File, "sync-now", "Sync Now", &["F5"]),
     key(Group::File, "settings", "Settings", &["Ctrl+Comma"]),
+    key(Group::File, "print", "Print", &["Ctrl+P"]),
     key(Group::File, "close-window", "Close Window", &["Ctrl+W"]),
     key(Group::File, "quit", "Quit", &["Ctrl+Q"]),
     key(Group::Edit, "undo", "Undo", &["Ctrl+Z"]),
@@ -165,7 +166,7 @@ pub fn what_runs(id: &str) -> Runs {
         "new-task" | "new-block" | "new-project" | "new-label" | "new-filter" | "new-calendar" | "new-from-template" | "sync-now" | "settings" | "undo" | "redo"
         | "go-today" | "go-upcoming" | "go-weeks" | "show-week" | "show-month" | "show-quarter" | "show-year" | "go-tasks" | "go-blocks" | "go-trash" | "go-history" | "go-review" | "go-report"
         | "save-task"
-        | "previous-day" | "next-day" | "go-to-now" | "go-to-day" | "time-left" | "back-up" | "home" | "new-project-inside"
+        | "previous-day" | "next-day" | "go-to-now" | "go-to-day" | "time-left" | "print" | "back-up" | "home" | "new-project-inside"
         | "new-section"
         | "projects"
         | "labels"
@@ -231,6 +232,7 @@ pub const COMMANDS: &[Command] = &[
     command("back-up", "Back Up Now", false),
     command("restore-backup", "Restore from a Backup", true),
     command("export-import", "Export and Import", true),
+    command("print", "Print", true),
     command("properties", "Properties", false),
     command("settings", "Settings", true),
     command("close-window", "Close Window", false),
@@ -325,7 +327,7 @@ pub const MENUS: &[Menu] = &[
         group: Group::File,
         items: &[
             "new-task", "new-block", "new-project", "new-label", "new-filter", "new-calendar", "new-from-template", SEPARATOR, "sync-now", "devices", "back-up",
-            "restore-backup", "export-import", SEPARATOR, "properties", "settings", SEPARATOR, "close-window", "quit",
+            "restore-backup", "export-import", SEPARATOR, "print", SEPARATOR, "properties", "settings", SEPARATOR, "close-window", "quit",
         ],
     },
     Menu { group: Group::Edit, items: &["undo", "redo", SEPARATOR, "filter"] },
