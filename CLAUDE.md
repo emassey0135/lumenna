@@ -302,7 +302,8 @@ crosses the FFI.
   what is shown first. It is one HTML page with real headings and tables, no script and nothing loaded
   from anywhere, every word in it escaped, since an event's are other people's; or a braille file (BRF)
   laid out as braille is, never made from the page, in the cells, lines and table of the Braille Files
-  settings. Either is a turn's file, its `FilePurpose` saying where it goes: `Print` to the platform's own print
+  settings, a day or a week also to scale (`print::timeline`: a line to each half hour, a bar beside those a
+  block lasts). Either is a turn's file, its `FilePurpose` saying where it goes: `Print` to the platform's own print
   dialog where it has one (`Abilities::prints`), `Keep` where the person says: the braille always, and the page
   where nothing here prints it. Both are offered wherever files are kept. The translator is let go of once the file is made: contracted braille
   takes some 23 MB while it is loaded, of a braille reader's 256.

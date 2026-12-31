@@ -4,13 +4,16 @@
 //! It is not the printed page made into braille but laid out as braille is: the title centred, a day's
 //! heading at the fifth cell, a line to each thing with its time first and what runs over it indented
 //! further than anything under it begins, and the page's number at the end of its last line. A month is a
-//! grid of its dates, those with something on them marked, then what is on each.
+//! grid of its dates, those with something on them marked, then what is on each. A timeline is a day to
+//! scale instead (`scale.rs`): a line to each half hour, its time, then a bar of full cells down the lines
+//! each block lasts.
 
 use lumenna_core::model::BraillePage;
-use lumenna_records::paper::{marked_days, nothing};
+use lumenna_records::paper::{marked_days, nothing, timeline_key, too_many_bars};
 use louis::{Direction, TableProvider, Translator};
 
 use crate::page::{Day, Entry, Month, Page};
+use crate::scale::{Scale, scale};
 
 /// A file made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,6 +191,8 @@ const IN: usize = 2;
 const HEADING: usize = 4;
 /// How many cells a day takes in a month's grid: its number, its mark, and one between.
 const DATE: usize = 5;
+/// How many cells a timeline leaves for names at least: with fewer, the day is a list.
+const NAMES: usize = 6;
 
 struct Maker {
     words: Translated,
@@ -197,10 +202,21 @@ struct Maker {
 /// `page` as a BRF file laid out as `size` says, within what a page may be.
 #[must_use]
 pub fn brf(page: &Page, size: BraillePage) -> Embossed {
+    made(size, |maker| maker.page(page))
+}
+
+/// The days of `page` to scale as a BRF file laid out as `size` says, a line to each half hour.
+#[must_use]
+pub fn timeline(page: &Page, size: BraillePage) -> Embossed {
+    made(size, |maker| maker.timeline(page))
+}
+
+/// What `make` lays out in pages of `size`, each with its number.
+fn made(size: BraillePage, make: impl FnOnce(&mut Maker)) -> Embossed {
     let within = |n: u32, taken: std::ops::RangeInclusive<u32>| n.clamp(*taken.start(), *taken.end()) as usize;
     let (cells, lines) = (within(size.cells, BraillePage::CELLS), within(size.lines, BraillePage::LINES));
     let mut maker = Maker { words: Translated::new(size.contracted), sheets: Sheets { cells, lines, pages: Vec::new() } };
-    maker.page(page);
+    make(&mut maker);
     let pages = std::mem::take(&mut maker.sheets.pages);
     let mut brf = String::new();
     let count = pages.len();
@@ -217,17 +233,29 @@ pub fn brf(page: &Page, size: BraillePage) -> Embossed {
     Embossed { brf, pages: count, unknown: maker.words.unknown }
 }
 
+/// A day's timeline in cells.
+struct Scaled {
+    lines: Vec<String>,
+    /// Whether names run over onto lines of their own.
+    over: bool,
+}
+
 impl Maker {
-    fn page(&mut self, page: &Page) {
+    /// The title, `summary` of what is under it, and what is left out.
+    fn opening(&mut self, page: &Page, summary: &str) {
         let title = self.words.cells(&page.title);
         let title = self.sheets.centred(&title);
         self.sheets.put(title, 1, 0);
         self.sheets.gap();
-        self.line(&page.summary, 0);
+        self.line(summary, 0);
         page.left_out.iter().for_each(|left_out| self.line(left_out, 0));
+    }
+
+    fn page(&mut self, page: &Page) {
+        self.opening(page, &page.summary);
         if let [day] = page.days.as_slice() {
             self.sheets.gap();
-            self.entries(Vec::new(), day);
+            self.entries(Vec::new(), &day.entries);
         } else {
             page.days.iter().for_each(|day| self.day(Vec::new(), day));
         }
@@ -265,22 +293,97 @@ impl Maker {
         self.sheets.gap();
         let mut heading = before;
         heading.extend(self.heading(&day.title));
-        self.entries(heading, day);
+        self.entries(heading, &day.entries);
     }
 
-    /// What is on `day` under its `heading`, which stays with the first of it: it is never the last thing
+    /// The days of `page` to scale, how they are read before the first of them. No summary: a working day's
+    /// bars then fit under that on one page.
+    fn timeline(&mut self, page: &Page) {
+        self.opening(page, "");
+        let scales: Vec<Option<Scale>> = page.days.iter().map(|day| scale(&day.entries, page.twelve_hour)).collect();
+        let drawn: Vec<Option<Scaled>> = scales.iter().map(|scale| self.scaled(scale.as_ref()?)).collect();
+        let any = |is: &dyn Fn(&Scale, &Scaled) -> bool| scales.iter().zip(&drawn).any(|(scale, drawn)| scale.as_ref().zip(drawn.as_ref()).is_some_and(|(scale, drawn)| is(scale, drawn)));
+        if any(&|_, _| true) {
+            self.sheets.gap();
+            self.line(&timeline_key(any(&|scale, _| scale.bars > 1), any(&|scale, _| scale.between), any(&|_, drawn| drawn.over)), 0);
+        }
+        for ((day, scale), drawn) in page.days.iter().zip(scales).zip(drawn) {
+            self.sheets.gap();
+            let mut heading = if page.days.len() > 1 { self.heading(&day.title) } else { Vec::new() };
+            let (Some(scale), Some(drawn)) = (&scale, drawn) else {
+                if scale.is_some() {
+                    let cells = self.words.cells(&too_many_bars(self.sheets.cells));
+                    heading.extend(self.sheets.wrapped(&cells, 0, IN));
+                }
+                self.entries(heading, &day.entries);
+                continue;
+            };
+            // What has no time of day goes before the bars or after them, as in the list.
+            let first = day.entries.iter().position(|entry| entry.span.is_some()).unwrap_or(0);
+            let after: Vec<Entry> = day.entries[first..].iter().filter(|entry| entry.span.is_none()).cloned().collect();
+            if first > 0 {
+                self.entries(std::mem::take(&mut heading), &day.entries[..first]);
+                self.sheets.gap();
+            }
+            let cells = self.words.cells(&scale.title);
+            heading.extend(self.sheets.wrapped(&cells, 0, IN));
+            let together = heading.len() + 1;
+            heading.extend(drawn.lines);
+            self.sheets.put(heading, together, 0);
+            if !after.is_empty() {
+                self.sheets.gap();
+                self.entries(Vec::new(), &after);
+            }
+        }
+    }
+
+    /// `scale` in cells: each line its time, a full cell for each bar in a column of its own, and the names
+    /// that begin there, which run over beside the lines after it while those have none, and then onto lines
+    /// with no time. None where the bars leave no room for names.
+    fn scaled(&mut self, scale: &Scale) -> Option<Scaled> {
+        let times: Vec<String> = scale.lines.iter().map(|line| self.words.cells(&line.time)).collect();
+        let times_take = times.iter().map(|time| time.chars().count()).max()? + 1;
+        let room = self.sheets.cells.checked_sub(times_take + 2 * scale.bars).filter(|room| *room >= NAMES)?;
+        let column = Sheets { cells: room, lines: self.sheets.lines, pages: Vec::new() };
+        let bars = |on: &[bool]| on.iter().flat_map(|on| [if *on { FULL } else { BLANK }, BLANK]).collect::<String>();
+        let no_time = String::from(BLANK).repeat(times_take);
+        let mut drawn = Scaled { lines: Vec::new(), over: false };
+        let mut names = Vec::new().into_iter();
+        // The bars of the line above, which names that run over are still beside.
+        let mut above = String::new();
+        for (line, time) in scale.lines.iter().zip(times) {
+            if !line.names.is_empty() {
+                for name in names {
+                    drawn.lines.push(format!("{no_time}{above}{name}"));
+                    drawn.over = true;
+                }
+                let cells = self.words.cells(&line.names.join(", "));
+                names = column.wrapped(&cells, 0, IN).into_iter();
+            }
+            above = bars(&line.bars);
+            let blanks = String::from(BLANK).repeat(times_take - time.chars().count());
+            drawn.lines.push(format!("{time}{blanks}{above}{}", names.next().unwrap_or_default()));
+        }
+        for name in names {
+            drawn.lines.push(format!("{no_time}{above}{name}"));
+            drawn.over = true;
+        }
+        Some(drawn)
+    }
+
+    /// `entries`, what is on a day, under its `heading`, which stays with the first of it: it is never the last thing
     /// on a page.
-    fn entries(&mut self, heading: Vec<String>, day: &Day) {
+    fn entries(&mut self, heading: Vec<String>, entries: &[Entry]) {
         // What runs over begins further in than anything of the day does.
-        let over = if day.entries.iter().any(|entry| !entry.under.is_empty() || !entry.notes.trim().is_empty()) { 2 * IN } else { IN };
+        let over = if entries.iter().any(|entry| !entry.under.is_empty() || !entry.notes.trim().is_empty()) { 2 * IN } else { IN };
         let mut before = heading;
-        if day.entries.is_empty() {
+        if entries.is_empty() {
             let cells = self.words.cells(nothing());
             let together = before.len() + 1;
             before.extend(self.sheets.wrapped(&cells, 0, over));
             self.sheets.put(std::mem::take(&mut before), together, 0);
         }
-        for entry in &day.entries {
+        for entry in entries {
             self.entry(std::mem::take(&mut before), entry, 0, over);
         }
     }

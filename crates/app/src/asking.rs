@@ -487,10 +487,10 @@ impl Lumenna {
             }
             Purpose::Print(day) => {
                 let Answer::Picked { id, .. } = answer else { return Command::done() };
-                let Some((period, braille)) = lumenna_records::paper::chosen(&id) else { return Command::done() };
+                let Some((period, kind)) = lumenna_records::paper::chosen(&id) else { return Command::done() };
                 model.open = None;
                 let style = model.style.unwrap_or(crate::proposal::default_style());
-                render().and(host(HostRequest::Print { period, day, braille, style }))
+                render().and(host(HostRequest::Print { period, day, kind, style }))
             }
             Purpose::OpenFile(file, _) => {
                 if answer != Answer::Yes {

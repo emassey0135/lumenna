@@ -4041,7 +4041,7 @@ fn print_asks_which_what_is_shown_first_and_whether_as_braille() {
     let (day, week, month) = ("Monday 16 June 2031", "16 to 22 June 2031", "June 2031");
     assert_eq!(
         asked(&mut app),
-        [choice("day", day), choice("week", week), choice("month", month), choice("day braille", day), choice("week braille", week), choice("month braille", month)]
+        [choice("day", day), choice("week", week), choice("month", month), choice("day braille", day), choice("week braille", week), choice("month braille", month), choice("day timeline", day), choice("week timeline", week)]
     );
     let print = |app: &mut App, id: &str| {
         let shell = app.send(Event::Answer(Answer::Picked { id: id.to_owned(), length: None }));
@@ -4063,6 +4063,10 @@ fn print_asks_which_what_is_shown_first_and_whether_as_braille() {
     assert_eq!((name.as_str(), purpose), ("Lumenna week of 2031-06-16.brf", FilePurpose::Keep));
     assert!(brf.is_ascii() && brf.contains(",WRITE"), "{brf}");
     assert_eq!(words.unwrap(), "Made Lumenna week of 2031-06-16.brf, 2 braille pages");
+    asked(&mut app);
+    let (name, purpose, brf, _) = print(&mut app, "day timeline");
+    assert_eq!((name.as_str(), purpose), ("Lumenna 2031-06-16 timeline.brf", FilePurpose::Keep));
+    assert!(brf.contains("#JI3#JJ = ,WRITE\r\n#JI3#CJ =\r\n"), "{brf}");
 
     app.send(Event::Key("show-quarter".to_owned()));
     let titles: Vec<String> = asked(&mut app).into_iter().map(|(id, _)| id).collect();

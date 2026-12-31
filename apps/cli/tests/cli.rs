@@ -821,7 +821,10 @@ fn print_writes_a_page_or_braille_of_what_is_asked_and_replaces_nothing_unasked(
     let braille = std::fs::read_to_string(&file).unwrap();
     assert!(braille.contains(",DEEP WORK") && braille.split("\r\n").all(|line| line.len() <= 33), "{braille}");
     assert!(lum.fails(&["print", "week", "--braille", "-o", file.to_str().unwrap()]).contains("--force"));
-    for none in ["decade", "week braille", "week long"] {
+    let timeline = lum.ok(&["print", "day", "2031-06-16", "--timeline"]);
+    assert!(timeline.contains("#JI3#JJ = ,DEEP WORK\r\n#JI3#CJ =\r\n#AJ3#JJ =\r\n"), "{timeline}");
+    assert!(lum.fails(&["print", "month", "--timeline"]).contains("a timeline is of a day or a week"));
+    for none in ["decade", "week braille", "week timeline", "week long"] {
         assert!(lum.fails(&["print", none]).contains("not a day, week, month, quarter or year"), "{none}");
     }
 }

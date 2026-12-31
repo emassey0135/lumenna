@@ -332,7 +332,8 @@ pub(crate) enum Command {
     },
 
     /// A day, a week, a month, a quarter or a year for paper: a page of HTML, to print from a
-    /// browser, or with --braille a BRF file, to emboss.
+    /// browser, or with --braille a BRF file, to emboss, or with --timeline one of a day or a week
+    /// to scale: a line to each half hour, and a bar beside those each block lasts.
     ///
     /// Braille is laid out for the embosser the settings braille-cells and braille-lines say, in
     /// contracted Unified English Braille unless braille-contracted is off.
@@ -346,6 +347,9 @@ pub(crate) enum Command {
         /// As braille.
         #[arg(long)]
         braille: bool,
+        /// As a braille timeline, of a day or a week.
+        #[arg(long)]
+        timeline: bool,
         /// Write to this file instead of standard output.
         #[arg(long, short, value_name = "FILE")]
         output: Option<PathBuf>,
@@ -2147,18 +2151,24 @@ pub(crate) fn dispatch(profile: &Profile, command: &Command) -> Result<Response>
         Command::Notify { speak } => return notify(profile, *speak),
         Command::Upcoming => Response::new(profile.upcoming()?),
         Command::Weeks { period, date } => Response::new(profile.period(period.clone(), (!date.is_empty()).then(|| date.join(" ")))?),
-        Command::Print { what, date, braille, output, force } => {
-            // Whether as braille is the option's to say.
+        Command::Print { what, date, braille, timeline, output, force } => {
+            use lumenna_records::paper::Kind;
+            // What is made of it is the options' to say.
             let (period, _) = lumenna_records::paper::chosen(what)
-                .filter(|(_, braille)| !braille)
+                .filter(|(_, kind)| *kind == Kind::Page)
                 .ok_or_else(|| CliError::Message(format!("'{what}' is not a day, week, month, quarter or year")))?;
+            let kind = if *timeline { Kind::Timeline } else if *braille { Kind::Braille } else { Kind::Page };
+            if !kind.is_of(period) {
+                return Err(CliError::Message("a timeline is of a day or a week".to_owned()));
+            }
             let (now, (snapshot, _)) = (jiff::ZonedDateTime::now(), profile.snapshot()?);
             let day = (!date.is_empty()).then(|| date.join(" "));
             let day = lumenna_records::resolve::date(day.as_deref(), &now, snapshot.settings.week_start)?;
-            let made = lumenna_print::file(&snapshot, period, day, &now, time_style(profile), *braille);
+            let made = lumenna_print::file(&snapshot, period, day, &now, time_style(profile), kind);
             let output = output.as_ref().map(|file| file.display().to_string());
-            let notices = if *braille { made.details } else { Vec::new() }.into_iter().chain(made.notices).collect();
-            Response::new(durability::replacing(profile.exported(if *braille { "brf" } else { "html" }, made.text, notices, output, *force))?)
+            let on_paper = kind == Kind::Page;
+            let notices = if on_paper { Vec::new() } else { made.details }.into_iter().chain(made.notices).collect();
+            Response::new(durability::replacing(profile.exported(if on_paper { "html" } else { "brf" }, made.text, notices, output, *force))?)
         }
         Command::History => Response::new(profile.history()?),
         Command::Review => Response::new(profile.review()?),

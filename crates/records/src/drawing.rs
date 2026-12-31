@@ -278,7 +278,8 @@ fn times(from: i64, to: i64, twelve_hour: bool) -> String {
 }
 
 /// When `block` starts and ends in minutes from the midnight `day` begins at; none with no time of day.
-fn minutes_on(block: &PlanBlock, day: Date) -> Option<(i64, i64)> {
+#[must_use]
+pub fn minutes_on(block: &PlanBlock, day: Date) -> Option<(i64, i64)> {
     let of = |time: &Option<String>| Some(minutes_of_day(time.as_deref()?.parse::<Time>().ok()?));
     let (start, end) = (of(&block.start)?, of(&block.end)?);
     let before = block.date.parse::<Date>().ok().and_then(|on| on.until(day).ok()).map_or(0, |span| i64::from(span.get_days()));
@@ -310,7 +311,8 @@ pub fn lasting(block: &PlanBlock, end: u32, zone: &TimeZone) -> Option<u32> {
 
 /// Which of how many lanes each of `spans` is in, in the order they start: those that overlap, one
 /// through another too, are beside each other, and share the width alike.
-fn lanes(spans: &[(i64, i64)]) -> Vec<(usize, usize)> {
+#[must_use]
+pub fn lanes(spans: &[(i64, i64)]) -> Vec<(usize, usize)> {
     let mut placed: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
     // When what is in each lane ends, and where the ones that overlap begin.
     let mut ends: Vec<i64> = Vec::new();

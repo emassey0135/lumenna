@@ -6,7 +6,8 @@ use lumenna_core::model::{BlockAssignment, BlockKind, BlockRef, BlockSeries, Bra
 use lumenna_core::order::OrderKey;
 use lumenna_core::period::Period;
 use lumenna_core::snapshot::Snapshot;
-use lumenna_print::{brf, html, page};
+use lumenna_print::{brf, html, page, timeline};
+use lumenna_records::paper::Kind;
 use lumenna_records::proposals::TimeStyle;
 
 const DAY: Date = date(2026, 12, 31);
@@ -209,9 +210,137 @@ fn a_block_whose_days_nobody_can_work_out_is_named_on_the_paper_it_is_left_out_o
     store.series.insert(broken.id, broken);
     store.settings.braille = uncontracted();
     for period in [None, Some(Period::Week), Some(Period::Month)] {
-        let of = |braille| lumenna_print::file(&store, period, DAY, &now(), TimeStyle::TwelveHour, braille);
-        assert_eq!(of(false).notices.len(), 1, "{period:?}");
-        assert!(of(false).text.contains("Dentist is left out: "), "{period:?}");
-        assert!(of(true).text.contains(",D5TI/ IS LEFT") || of(true).text.contains(",DENTIST IS LEFT"), "{period:?}: {}", of(true).text);
+        let of = |kind| lumenna_print::file(&store, period, DAY, &now(), TimeStyle::TwelveHour, kind);
+        assert_eq!(of(Kind::Page).notices.len(), 1, "{period:?}");
+        assert!(of(Kind::Page).text.contains("Dentist is left out: "), "{period:?}");
+        for kind in [Kind::Braille, Kind::Timeline].into_iter().filter(|kind| kind.is_of(period)) {
+            assert!(of(kind).text.contains(",DENTIST IS LEFT"), "{period:?}: {}", of(kind).text);
+        }
     }
+}
+
+/// A day of blocks with no tasks: each its title, when it starts and how many minutes it lasts.
+fn day_of(blocks: &[(&str, (i8, i8), u32)]) -> Snapshot {
+    let mut snapshot = Snapshot::default();
+    for (title, (hour, minute), minutes) in blocks {
+        let series = BlockSeries::one_off(*title, BlockKind::Work, DAY, time(*hour, *minute, 0, 0), *minutes).unwrap();
+        snapshot.series.insert(series.id, series);
+    }
+    snapshot
+}
+
+/// The lines of `snapshot`'s day to scale, all pages together, from the one that says when it is from and to.
+fn to_scale(snapshot: &Snapshot, style: TimeStyle, size: BraillePage) -> Vec<String> {
+    let made = timeline(&page(snapshot, None, DAY, &now(), style), size);
+    let lines: Vec<String> = pages(&made.brf).into_iter().flat_map(|page| page[..page.len() - 1].to_vec()).collect();
+    let from = lines.iter().position(|line| line.starts_with('#') && line.contains(" TO ")).unwrap_or(0);
+    let last = lines.iter().rposition(|line| !line.is_empty()).unwrap();
+    lines[from..=last].to_vec()
+}
+
+#[test]
+fn a_day_to_scale_is_a_line_to_each_half_hour_its_bars_under_each_other_whatever_the_hour() {
+    let day = day_of(&[("Write the report", (9, 0), 90), ("Stand-up", (10, 0), 15), ("Lunch", (12, 0), 60), ("Read", (13, 0), 30)]);
+    let expected = [
+        "#I3#JJ ,,AM TO #A3#CJ ,,PM",
+        "#JI3#JJ =   ,WRITE THE REPORT",
+        "#JI3#CJ =",
+        "#AJ3#JJ = = ,STAND-UP",
+        "#AJ3#CJ",
+        "#AA3#JJ",
+        "#AA3#CJ",
+        "#AB3#JJ =   ,LUNCH",
+        "#AB3#CJ =",
+        "#JA3#JJ =   ,READ",
+    ];
+    assert_eq!(to_scale(&day, TimeStyle::TwelveHour, uncontracted()), expected);
+    let working = day_of(&[("Write", (9, 0), 60), ("Call", (9, 30), 30), ("Read", (16, 0), 60)]);
+    assert_eq!(timeline(&page(&working, None, DAY, &now(), TimeStyle::TwelveHour), BraillePage::default()).pages, 1, "a working day and how it is read are on one page");
+    let by_day = to_scale(&day, TimeStyle::TwentyFourHour, uncontracted());
+    assert_eq!((by_day[0].as_str(), by_day[9].as_str()), ("#JI3#JJ TO #AC3#CJ", "#AC3#JJ =   ,READ"));
+}
+
+#[test]
+fn a_block_that_starts_between_the_lines_to_scale_says_when_and_one_past_midnight_goes_on_to_its_end() {
+    let day = day_of(&[("Write", (21, 0), 45), ("Read", (21, 45), 30), ("Film", (23, 0), 120)]);
+    assert_eq!(
+        to_scale(&day, TimeStyle::TwelveHour, uncontracted()),
+        [
+            "#I3#JJ ,,PM TO #A3#JJ ,,AM",
+            "#JI3#JJ =   ,WRITE",
+            "#JI3#CJ = = #I3#DE ,,PM1 ,READ",
+            "#AJ3#JJ   =",
+            "#AJ3#CJ",
+            "#AA3#JJ =   ,FILM",
+            "#AA3#CJ =",
+            "#AB3#JJ =",
+            "#AB3#CJ =",
+        ]
+    );
+}
+
+#[test]
+fn names_that_run_over_to_scale_go_beside_the_lines_after_them_and_onto_their_own_only_where_those_have_names() {
+    let long = "A meeting about the plans for the new building";
+    let narrow = BraillePage { cells: 32, lines: 25, contracted: false };
+    let day = day_of(&[(long, (9, 0), 90), ("Read", (10, 30), 30)]);
+    assert_eq!(to_scale(&day, TimeStyle::TwelveHour, narrow)[1..], ["#JI3#JJ = ,A MEETING ABOUT THE", "#JI3#CJ =   PLANS FOR THE NEW", "#AJ3#JJ =   BUILDING", "#AJ3#CJ = ,READ"]);
+    let day = day_of(&[(long, (9, 0), 30), ("Read", (9, 30), 30)]);
+    let lines = to_scale(&day, TimeStyle::TwelveHour, narrow);
+    assert_eq!(lines[1..], ["#JI3#JJ = ,A MEETING ABOUT THE", "        =   PLANS FOR THE NEW", "        =   BUILDING", "#JI3#CJ = ,READ"]);
+}
+
+#[test]
+fn what_has_no_time_of_day_is_a_line_beside_a_day_to_scale_and_how_it_is_read_says_only_what_is_in_it() {
+    let read = |snapshot: &Snapshot| timeline(&page(snapshot, None, DAY, &now(), TimeStyle::TwelveHour), uncontracted()).brf.replace("\r\n", " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut snapshot = day_of(&[("Write", (9, 0), 60)]);
+    let plain = read(&snapshot);
+    assert!(plain.contains(",EACH LINE IS HALF AN HOUR4") && !plain.contains(",BARS SIDE") && !plain.contains(",A TIME BEFORE") && !plain.contains(",A LINE WITH NO TIME"), "{plain}");
+    let inbox = Project::inbox();
+    let mut task = Task::new(inbox.id, "Call the bank", OrderKey::middle());
+    task.due = Some(Due::on(DAY));
+    snapshot.tasks.insert(task.id, task);
+    snapshot.projects.insert(inbox.id, inbox);
+    for (title, minute, minutes) in [("Read", 15, 30), ("A name longer than what is left of its line", 0, 15)] {
+        let series = BlockSeries::one_off(title, BlockKind::Work, DAY, time(9, minute, 0, 0), minutes).unwrap();
+        snapshot.series.insert(series.id, series);
+    }
+    let all = read(&snapshot);
+    for said in [",BARS SIDE", ",A TIME BEFORE", ",CALL THE BANK1 DUE"] {
+        assert!(all.contains(said), "{said}: {all}");
+    }
+    let nothing = read(&Snapshot::default());
+    assert!(nothing.contains(",NOTHING PLANNED") && !nothing.contains(",EACH LINE"), "{nothing}");
+}
+
+#[test]
+fn a_day_with_more_bars_than_the_line_has_room_for_is_a_list_that_says_why_and_no_line_to_scale_is_too_long() {
+    let many: Vec<(&str, (i8, i8), u32)> = (0..20).map(|minute| ("One of many https://example.com/an/address/no/line/holds", (9, minute), 300)).collect();
+    let size = |cells, lines| BraillePage { cells, lines, contracted: false };
+    let made = |snapshot: &Snapshot, period, size| timeline(&page(snapshot, period, DAY, &now(), TimeStyle::TwelveHour), size).brf;
+    for count in 1..=many.len() {
+        let day = day_of(&many[..count]);
+        for period in [None, Some(Period::Week)] {
+            for size in [size(20, 10), size(40, 25), size(100, 60)] {
+                let brf = made(&day, period, size);
+                assert!(pages(&brf).iter().all(|page| page.len() == size.lines as usize && page.iter().all(|line| line.len() <= size.cells as usize)), "{count} {size:?} {brf}");
+                let bars = 8 + 2 * count + 6 <= size.cells as usize;
+                assert_eq!(brf.contains(",TOO MANY"), !bars, "{count} {size:?} {brf}");
+                assert_eq!(brf.contains(",EACH LINE"), bars, "{count} {size:?} {brf}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_week_to_scale_has_each_day_under_its_name_and_how_it_is_read_once() {
+    let mut store = store();
+    store.settings.braille = uncontracted();
+    let made = lumenna_print::file(&store, Some(Period::Week), DAY, &now(), TimeStyle::TwelveHour, Kind::Timeline);
+    assert_eq!(made.name, "Lumenna week of 2026-12-28 timeline.brf");
+    assert_eq!(made.text.matches(",EACH LINE").count(), 1);
+    assert_eq!(made.text.matches(",NOTHING PLANNED").count(), 6);
+    let lines: Vec<&str> = made.text.split("\r\n").collect();
+    let day = lines.iter().position(|line| line.contains("    ,THURSDAY #CA")).unwrap();
+    assert_eq!(lines[day + 1..day + 3], ["#I3#JJ ,,AM TO #A3#JJ ,,PM", "#JI3#JJ = ,WRITE"]);
 }

@@ -29,6 +29,8 @@ pub struct Page {
     pub days: Vec<Day>,
     /// Its months, a grid of days each, in place of `days`.
     pub months: Vec<Month>,
+    /// Whether its times are on the 12-hour clock.
+    pub twelve_hour: bool,
 }
 
 /// One day.
@@ -60,7 +62,9 @@ pub struct Month {
 pub struct Entry {
     /// What it says, a block's times first.
     pub line: Line,
-    /// The same in a few words, for a day in a month's grid: "9:00 AM Write".
+    /// What it is called: a block's or a task's title.
+    pub title: String,
+    /// The same as `line` in a few words, for a day in a month's grid: "9:00 AM Write".
     pub short: String,
     /// Whether it is something to tick, and is ticked.
     pub done: Option<bool>,
@@ -72,12 +76,15 @@ pub struct Entry {
     pub notes: String,
     /// What is in it: a block's sittings.
     pub under: Vec<Entry>,
+    /// When it starts and ends, in minutes from its day's midnight, for a block with a time of day.
+    pub span: Option<(i64, i64)>,
 }
 
 /// The `period` holding `day` as `snapshot` has it at `now`, or with none the day itself.
 #[must_use]
 pub fn page(snapshot: &Snapshot, period: Option<Period>, day: Date, now: &ZonedDateTime, style: TimeStyle) -> Page {
-    let clock = Spoken(English { twelve_hour: style == TimeStyle::TwelveHour });
+    let twelve_hour = style == TimeStyle::TwelveHour;
+    let clock = Spoken(English { twelve_hour });
     let week_start = snapshot.settings.week_start;
     let Some(period) = period else {
         let plan = lumenna_records::plan::plan(snapshot, day, now).ok();
@@ -89,6 +96,7 @@ pub fn page(snapshot: &Snapshot, period: Option<Period>, day: Date, now: &ZonedD
             drawing: plan.map(|plan| lumenna_records::drawing::day(snapshot, &plan, now, style)),
             days: vec![day],
             months: Vec::new(),
+            twelve_hour,
         };
     };
     let days = period.days(day, week_start);
@@ -104,7 +112,7 @@ pub fn page(snapshot: &Snapshot, period: Option<Period>, day: Date, now: &ZonedD
     let left_out = rows.notices.clone();
     if period == Period::Week {
         let drawing = lumenna_records::drawing::period(snapshot, period, day, &rows, now, style);
-        return Page { title, summary, left_out, drawing: Some(drawing), days: held(snapshot, &days, now, false, &clock), months: Vec::new() };
+        return Page { title, summary, left_out, drawing: Some(drawing), days: held(snapshot, &days, now, false, &clock), months: Vec::new(), twelve_hour };
     }
     let mut months: Vec<Month> = Vec::new();
     for day in held(snapshot, &days, now, false, &clock) {
@@ -121,7 +129,7 @@ pub fn page(snapshot: &Snapshot, period: Option<Period>, day: Date, now: &ZonedD
             month.days.push(day);
         }
     }
-    Page { title, summary, left_out, drawing: None, days: Vec::new(), months }
+    Page { title, summary, left_out, drawing: None, days: Vec::new(), months, twelve_hour }
 }
 
 /// What each of `days` holds, a block's own notes with it where `notes`.
@@ -134,23 +142,25 @@ fn held(snapshot: &Snapshot, days: &std::ops::RangeInclusive<Date>, now: &ZonedD
         let others: Vec<&Task> = tasks.into_iter().filter(|task| !planned(task)).collect();
         let task = |task: &Task| Entry {
             line: Line::of(task.title.clone(), paper::task_details(snapshot, task, date, &|at| clock.time(at))),
+            title: task.title.clone(),
             short: task.title.clone(),
             done: Some(false),
             emoji: lumenna_core::emoji::shown(task.emoji.as_deref()),
             ..Entry::default()
         };
         let done = |id: &str| id.parse().ok().and_then(|id| snapshot.tasks.get(&id)).is_some_and(|task| facts.is_completed(task));
-        Day { date, title: day_words_long(date, date), entries: blocks.iter().map(|b| block(b, notes, &done, clock)).chain(others.into_iter().map(task)).collect() }
+        Day { date, title: day_words_long(date, date), entries: blocks.iter().map(|b| block(b, date, notes, &done, clock)).chain(others.into_iter().map(task)).collect() }
     };
     agenda.into_iter().map(day).collect()
 }
 
-/// A block as it is on paper, `done` saying whether a task is, by its identifier.
-fn block(block: &PlanBlock, notes: bool, done: &dyn Fn(&str) -> bool, clock: &dyn Clock) -> Entry {
+/// A block as it is on paper on `day`, `done` saying whether a task is, by its identifier.
+fn block(block: &PlanBlock, day: Date, notes: bool, done: &dyn Fn(&str) -> bool, clock: &dyn Clock) -> Entry {
     let sitting = |sitting: &PlanAssignment| {
         let done = done(&sitting.task);
         Entry {
             line: Line::of(sitting.title.clone(), paper::sitting_details(sitting, done)),
+            title: sitting.title.clone(),
             short: sitting.title.clone(),
             done: Some(done),
             emoji: sitting.emoji.clone(),
@@ -159,11 +169,13 @@ fn block(block: &PlanBlock, notes: bool, done: &dyn Fn(&str) -> bool, clock: &dy
     };
     Entry {
         line: block_line(&PlanBlock { details: paper::block_details(block), ..block.clone() }, clock),
+        title: block.title.clone(),
         short: block.start.as_deref().map_or_else(|| block.title.clone(), |start| format!("{} {}", clock.time(start), block.title)),
         done: None,
         swatch: block.swatch.clone(),
         emoji: block.emoji.clone(),
         notes: if notes { block.notes.clone() } else { String::new() },
         under: block.assignments.iter().map(sitting).collect(),
+        span: lumenna_records::drawing::minutes_on(block, day),
     }
 }

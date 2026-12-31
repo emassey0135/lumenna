@@ -29,6 +29,7 @@ use jiff::ZonedDateTime;
 use lumenna_app::proposal::{Applied, Proposal};
 use lumenna_app::{Arrival, Effect, FilePurpose, HostAnswer, HostRequest, NetworkAnswer, NetworkRequest, Took, Watch};
 use lumenna_host::{Lumenna, SyncStands};
+use lumenna_records::paper::Kind;
 use lumenna_records::words::spoken;
 use lumenna_store::ChangeHash;
 
@@ -148,10 +149,13 @@ fn answer_with(lumenna: &Lumenna, request: HostRequest, after: &dyn Fn() -> Opti
             let bytes = event.content.unwrap_or_default().into_bytes();
             (lumenna_app::SaveFile { name: event.name, bytes, kind: "text/calendar;charset=utf-8".to_owned(), purpose: FilePurpose::Share, screen: 0 }, event.announcement)
         }))),
-        HostRequest::Print { period, day, braille, style } => HostAnswer::Saved(Box::new(lumenna.snapshot().map(|(snapshot, _)| {
-            let made = lumenna_print::file(&snapshot, period, day, &ZonedDateTime::now(), style, braille);
+        HostRequest::Print { period, day, kind, style } => HostAnswer::Saved(Box::new(lumenna.snapshot().map(|(snapshot, _)| {
+            let made = lumenna_print::file(&snapshot, period, day, &ZonedDateTime::now(), style, kind);
             let said = spoken(&lumenna_records::paper::saved(&made.name, &made.details), &made.notices);
-            let (kind, purpose) = if braille { ("text/plain;charset=us-ascii", FilePurpose::Keep) } else { ("text/html;charset=utf-8", FilePurpose::Print) };
+            let (kind, purpose) = match kind {
+                Kind::Page => ("text/html;charset=utf-8", FilePurpose::Print),
+                Kind::Braille | Kind::Timeline => ("text/plain;charset=us-ascii", FilePurpose::Keep),
+            };
             (lumenna_app::SaveFile { name: made.name, bytes: made.text.into_bytes(), kind: kind.to_owned(), purpose, screen: 0 }, said)
         }))),
         HostRequest::Import(file) => {

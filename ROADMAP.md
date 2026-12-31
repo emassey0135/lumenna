@@ -73,14 +73,9 @@ Done, but for what needs files or accounts of other companies' apps:
     iPhone and Android, if somebody has no computer and would not add the account to the phone itself.
 - **Canvas's calendar feed** is followed as any is; try one of a real student's, and Moodle's calendar
   export, which is of the same kind. Blackboard and D2L Brightspace are unchecked.
-- **A proportional timeline in the braille files**, if asked for: a line per half hour (or quarter
-  hour, or hour), its time first, then a solid bar as long as the block lasts, the title beside
-  its start, a second bar beside the first where blocks overlap, and nothing where time is free. The
-  bars keep to columns of their own, explained in a key, or their dots would be read as letters.
-  Made of ordinary cells, so any embosser takes it; smooth lines need a graphics embosser or swell
-  paper, and wait until someone who has one asks (then BANA's tactile graphics guidelines). The
-  list is still what a one-line display opens on. **A sample day is read by a braille reader before
-  it is built.**
+- **The braille timeline** (Print's "a braille timeline", `lum print --timeline`) is built as a braille reader
+  asked for it, from a sample they read. Smooth lines need a graphics embosser or swell paper, and wait until
+  someone who has one asks (then BANA's tactile graphics guidelines).
 - **Printing and braille files, still to try**: the memory and speed of a braille file on a reader itself (contracted
   braille takes 23 MB while its table is loaded); a page on paper from each platform, a month's grid above all
   (if it breaks badly, the core makes tagged PDFs with Typst instead). Braille is UEB alone until Lumenna is

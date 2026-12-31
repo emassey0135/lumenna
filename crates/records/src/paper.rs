@@ -8,6 +8,7 @@ use jiff::civil::Date;
 use lumenna_core::model::Task;
 use lumenna_core::period::Period;
 use lumenna_core::snapshot::Snapshot;
+use serde::{Deserialize, Serialize};
 
 use crate::actions::{Choice, Choices, Question};
 use crate::types::{PlanAssignment, PlanBlock};
@@ -77,17 +78,68 @@ pub const fn marked_days() -> &'static str {
     "A full cell after a date marks a day with something on it."
 }
 
+/// What a braille timeline says before its first bar of how it is read: `beside`, whether it has bars beside
+/// each other, `between`, whether a block in it starts between its lines, and `over`, whether names run
+/// over onto lines of their own.
+#[must_use]
+pub fn timeline_key(beside: bool, between: bool, over: bool) -> String {
+    let mut said = "Each line is half an hour. A bar of full cells after the time is a block, as long as it lasts, its name beside its first line.".to_owned();
+    for (is, more) in [
+        (beside, " Bars side by side are blocks in the same half hour."),
+        (between, " A time before a name is when that block starts, where it is not the line's."),
+        (over, " A line with no time goes on with the names above it."),
+    ] {
+        if is {
+            said.push_str(more);
+        }
+    }
+    said
+}
+
+/// What a braille timeline says of a day whose bars leave no room for names in lines of `cells`: the day is a
+/// list there.
+#[must_use]
+pub fn too_many_bars(cells: usize) -> String {
+    format!("Too many blocks at once to draw in lines of {cells} cells, so this day is a list.")
+}
+
+/// What Print makes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// A page to print.
+    Page,
+    /// A braille file.
+    Braille,
+    /// A braille file of each day drawn to scale, a line to each half hour.
+    Timeline,
+}
+
+impl Kind {
+    /// Whether it is made of `period`, a day with none: only what is drawn to scale has a timeline.
+    #[must_use]
+    pub const fn is_of(self, period: Option<Period>) -> bool {
+        !matches!(self, Self::Timeline) || matches!(period, None | Some(Period::Week))
+    }
+
+    /// What the id of a choice of it ends in.
+    const fn id(self) -> &'static str {
+        match self {
+            Self::Page => "",
+            Self::Braille => " braille",
+            Self::Timeline => " timeline",
+        }
+    }
+}
+
 /// What Print asks: which, and whether as braille.
 #[must_use]
 pub fn question() -> Question {
     Question::Pick { title: "Print".to_owned(), length: None, yes: "Print".to_owned() }
 }
 
-/// What a choice of Print's ends in where it is made as braille.
-const BRAILLE: &str = "braille";
-
 /// What Print offers with `day` in hand: that day, its week and its month, the quarter or the year where
-/// `shown` is one, what is shown first; then each as a braille file.
+/// `shown` is one, what is shown first; then each as a braille file, and the day and the week as a braille timeline.
 #[must_use]
 pub fn choices(snapshot: &Snapshot, shown: Option<Period>, day: Date, today: Date) -> Choices {
     let mut offered = vec![None, Some(Period::Week), Some(Period::Month)];
@@ -97,33 +149,33 @@ pub fn choices(snapshot: &Snapshot, shown: Option<Period>, day: Date, today: Dat
         None => capitalised(&lumenna_core::time::day_words_long(day, today)),
         Some(period) => crate::period::title(snapshot, period, day, today),
     };
-    let of = |braille: bool| {
+    let of = |kind: Kind| {
         let title = &title;
-        offered.iter().map(move |period| Choice {
-            id: format!("{}{}", period.map_or("day", Period::as_str), if braille { format!(" {BRAILLE}") } else { String::new() }),
-            title: title(*period),
-            detail: Some(if braille { "a braille file, to emboss".to_owned() } else { period.map_or("day", Period::as_str).to_owned() }),
-            ..Choice::default()
+        offered.iter().filter(move |period| kind.is_of(**period)).map(move |period| {
+            let which = period.map_or("day", Period::as_str);
+            let detail = match kind {
+                Kind::Page => which,
+                Kind::Braille => "a braille file, to emboss",
+                Kind::Timeline => "a braille timeline, to emboss",
+            };
+            Choice { id: format!("{which}{}", kind.id()), title: title(*period), detail: Some(detail.to_owned()), ..Choice::default() }
         })
     };
-    let choices: Vec<Choice> = of(false).chain(of(true)).collect();
+    let choices: Vec<Choice> = [Kind::Page, Kind::Braille, Kind::Timeline].into_iter().flat_map(of).collect();
     Choices { announcement: crate::words::count_line(choices.len(), "choice"), notices: Vec::new(), choices }
 }
 
-/// What the choice `id` of [`choices`] is: the period, none for a day, and whether as braille.
+/// What the choice `id` of [`choices`] is: the period, none for a day, and what is made of it.
 #[must_use]
-pub fn chosen(id: &str) -> Option<(Option<Period>, bool)> {
-    let (which, braille) = match id.split_once(' ') {
-        None => (id, false),
-        Some((which, how)) if how == BRAILLE => (which, true),
-        Some(_) => return None,
-    };
-    if which == "day" { Some((None, braille)) } else { Period::read(which).map(|period| (Some(period), braille)) }
+pub fn chosen(id: &str) -> Option<(Option<Period>, Kind)> {
+    let (which, kind) = [Kind::Braille, Kind::Timeline].into_iter().find_map(|kind| Some((id.strip_suffix(kind.id())?, kind))).unwrap_or((id, Kind::Page));
+    let period = if which == "day" { None } else { Some(Period::read(which)?) };
+    kind.is_of(period).then_some((period, kind))
 }
 
-/// The name of the file: "Lumenna 2026-12-31.html", "Lumenna December 2026.brf".
+/// The name of the file: "Lumenna 2026-12-31.html", "Lumenna December 2026.brf", "Lumenna 2026-12-31 timeline.brf".
 #[must_use]
-pub fn file_name(snapshot: &Snapshot, period: Option<Period>, day: Date, braille: bool) -> String {
+pub fn file_name(snapshot: &Snapshot, period: Option<Period>, day: Date, kind: Kind) -> String {
     let first = period.map_or(day, |period| period.first(day, snapshot.settings.week_start));
     let of = match period {
         None => day.to_string(),
@@ -132,7 +184,12 @@ pub fn file_name(snapshot: &Snapshot, period: Option<Period>, day: Date, braille
         Some(Period::Quarter) => format!("{} to {} {}", lumenna_core::time::month_words(first), lumenna_core::time::month_words(first.saturating_add(jiff::Span::new().months(2))), first.year()),
         Some(Period::Year) => first.year().to_string(),
     };
-    format!("Lumenna {of}.{}", if braille { "brf" } else { "html" })
+    let ends = match kind {
+        Kind::Page => ".html",
+        Kind::Braille => ".brf",
+        Kind::Timeline => " timeline.brf",
+    };
+    format!("Lumenna {of}{ends}")
 }
 
 /// What is said of a page once it is saved, where nothing here prints it.

@@ -116,8 +116,8 @@ pub enum HostRequest {
         period: Option<lumenna_core::period::Period>,
         /// The day.
         day: jiff::civil::Date,
-        /// Whether as a braille file, not a page to print.
-        braille: bool,
+        /// What is made of it.
+        kind: lumenna_records::paper::Kind,
         /// The clock its times are in.
         style: lumenna_records::proposals::TimeStyle,
     },
