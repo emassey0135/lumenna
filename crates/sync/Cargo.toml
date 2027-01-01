@@ -20,7 +20,7 @@ network = [
 blake3 = { version = "1", optional = true }
 getrandom = { version = "0.4", optional = true }
 # Without its metrics, which nothing here reads.
-iroh = { version = "1.3", default-features = false, features = ["fast-apple-datapath", "portmapper", "tls-ring"], optional = true }
+iroh = { version = "1.7", default-features = false, features = ["fast-apple-datapath", "portmapper", "tls-ring-ml-kem"], optional = true }
 lumenna-core.workspace = true
 lumenna-store.workspace = true
 n0-future = { version = "0.3", optional = true }
@@ -39,7 +39,7 @@ libc = { version = "0.2", optional = true }
 
 # Not in a browser, which has no local network to browse: pairing there is by code.
 [target.'cfg(not(any(target_vendor = "apple", all(target_family = "wasm", target_os = "unknown"))))'.dependencies]
-mdns-sd = { version = "0.22", optional = true }
+mdns-sd = { version = "0.23", optional = true }
 
 # A thread that may wait, for what takes in a sign-in handed over: a keychain asks its person.
 [target.'cfg(not(all(target_family = "wasm", target_os = "unknown")))'.dependencies]

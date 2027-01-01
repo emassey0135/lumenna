@@ -197,15 +197,19 @@ impl Flow {
 
     /// The option starting `starting` chosen from the choice in front.
     fn choose(&mut self, starting: &str) {
-        assert_eq!(self.top().kind, Kind::Choice);
+        assert!(matches!(self.top().kind, Kind::Choice | Kind::Pick), "a choice is offered, not {:?}", self.top().kind);
         self.answer(self.row(starting).0);
     }
 
     /// The option at `index` chosen from the choice in front.
     fn answer(&mut self, index: usize) {
         let (screen, id) = (self.top().id, self.top().rows[index].0);
-        self.reader.stack.pop();
-        self.event(Event::Answered { screen, id, value: i32::try_from(index).unwrap_or(0) });
+        if self.top().kind == Kind::Pick {
+            self.event(Event::Activated { screen, id });
+        } else {
+            self.reader.stack.pop();
+            self.event(Event::Answered { screen, id, value: i32::try_from(index).unwrap_or(0) });
+        }
         self.settle();
     }
 
@@ -468,7 +472,7 @@ fn a_new_task_ending_in_a_project_begun_is_offered_what_would_finish_it() {
     flow.settle();
     flow.enter("New task");
     flow.type_line("Plan the week #wo");
-    assert_eq!(flow.top().kind, Kind::Choice, "what would finish #wo is offered");
+    assert_eq!(flow.top().kind, Kind::Pick, "what would finish #wo is offered");
     let offered = flow.rows();
     assert_eq!(offered, ["Work, project", "Workshop, project"], "each by the core's line");
     flow.choose("Workshop");
@@ -484,7 +488,7 @@ fn a_line_ending_in_a_whole_name_is_added_as_it_is() {
     flow.settle();
     flow.enter("New task");
     flow.type_line("Call the bank #Work");
-    assert_ne!(flow.top().kind, Kind::Choice, "nothing to finish, nothing offered");
+    assert_ne!(flow.top().kind, Kind::Pick, "nothing to finish, nothing offered");
     flow.enter("Tasks");
     assert!(flow.rows().iter().any(|row| row.starts_with("Call the bank")), "{:?}", flow.rows());
 }
@@ -892,7 +896,7 @@ fn a_blocks_filter_ending_in_a_name_begun_is_offered_what_would_finish_it() {
     flow.settle();
     let label = flow.lumenna.described.dialog.as_ref().expect("the block form").controls.iter().find(|c| c.syntax.is_some()).expect("the task filter").label.clone();
     flow.fill(&label, "#Wo");
-    assert_eq!(flow.top().kind, Kind::Choice, "what would finish #Wo is offered over the form");
+    assert_eq!(flow.top().kind, Kind::Pick, "what would finish #Wo is offered over the form");
     flow.choose("Workshop");
     assert_eq!(flow.top().kind, Kind::Form);
     let filter = flow.lumenna.described.dialog.as_ref().expect("the form").controls.iter().find(|c| c.syntax.is_some()).expect("the filter").value.clone();
@@ -1018,11 +1022,11 @@ fn a_pick_refused_is_asked_again() {
     let under = flow.lumenna.view.list.as_ref().expect("the list").offered.iter().find(|o| o.kind == lumenna_records::ActionKind::MakeSubtaskOf).cloned().expect("Make Subtask Of");
     flow.lumenna.send(lumenna_ffi::ShellEvent::ActOn(lumenna_app::ActingOn::Row(milk.clone()), under));
     flow.settle();
-    assert_eq!(flow.top().kind, Kind::Choice);
+    assert_eq!(flow.top().kind, Kind::Pick);
     // Under it already by the time it is picked, on another device: a loop.
     flow.lumenna.device.move_task(bank, lumenna_records::MoveTarget::Parent { id: milk }).expect("moved");
     flow.choose("Call the bank");
-    assert_eq!(flow.top().kind, Kind::Choice, "asked again: {:?}", flow.reader.said);
+    assert_eq!(flow.top().kind, Kind::Pick, "asked again: {:?}", flow.reader.said);
 }
 
 #[test]

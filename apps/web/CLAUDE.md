@@ -302,11 +302,12 @@ pairing with `lum`.
   Trash, History and Tasks are one component, mounted all along.
 - **Three engines**, each in CI: `npm test` is Chromium, `npm run test:webkit` Safari's engine and
   `npm run test:firefox` Firefox (whose ephemeral contexts open the store as they are;
-  Playwright's Firefox may not start on a Mac, so run it on Windows or Linux). **Playwright stays
-  at 1.64.1**, exactly, and `playwright-core` with it (axe's peer, which npm would otherwise take
-  newest, a second copy whose `Page` the tests' is not): 1.65's Firefox crashes the page as axe runs its audit (`frame.evaluate:
-  Page crashed`), in every test that audits, where 1.64.1's Firefox 157 passes; try a newer one
-  with `npx playwright test --project=firefox tests/app.spec.ts` before moving it. CI runs WebKit on a
+  Playwright's Firefox may not start on a Mac, so run it on Windows or Linux). **Playwright is
+  pinned exactly**, and `playwright-core` with it (axe's peer, which npm would otherwise take
+  newest, a second copy whose `Page` the tests' is not). Each version brings its own browsers: 1.65's Firefox crashed the
+  page as axe ran its audit (`frame.evaluate: Page crashed`), where 1.66.1's (162) passes, so try a newer one
+  with `npx playwright test --project=firefox tests/app.spec.ts` before moving to it (on a Mac, in
+  `mcr.microsoft.com/playwright:v<version>-noble`). CI runs WebKit on a
   Mac (each browser is a job of its own, given the core `web-build` made, as it ships), since Linux's MiniBrowser aborts at every launch
   with a persistent profile; there a test that fails once and then passes is reported flaky, for
   WebKit's timing. A WebKit test gets a persistent context (`tests/fixtures.ts`): an ephemeral

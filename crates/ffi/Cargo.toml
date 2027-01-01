@@ -20,7 +20,7 @@ rpc = ["network", "lumenna-bridge/rpc", "lumenna-host/rpc", "dep:base64"]
 
 [dependencies]
 base64 = { version = "0.23", optional = true }
-boltffi = "=0.32.1"
+boltffi = "=0.33.2"
 crux_core = "=0.20.0"
 futures = { version = "0.3", default-features = false, features = ["std", "executor"] }
 lumenna-app = { path = "../app" }

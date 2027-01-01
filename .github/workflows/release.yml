@@ -604,7 +604,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rust-src, llvm-tools
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: stable
       - uses: mlugg/setup-zig@v2
@@ -658,7 +658,7 @@ jobs:
         uses: ./.github/actions/boltffi
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci

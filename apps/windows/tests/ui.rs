@@ -1131,13 +1131,11 @@ fn print_asks_what_and_opens_windows_own_print_dialog_on_it() {
     assert!(asked.iter().any(|line| line.contains("Window 'Print'")), "{asked:#?}");
     app.post(&["enter"]);
     // The web view starts, lays the page out, and has Windows open its dialog, which is a window of
-    // neither the app's nor the test's: "Microsoft Edge WebView2 - Print", or on Server only "Print",
-    // as the app's own question was, which is gone by then.
+    // neither the app's nor the test's: "Microsoft Edge WebView2 - Print", or on Server the older one,
+    // only "Print" as the app's own question was, but with printers in it.
     let dialog = automation::wait(Duration::from_secs(60), || {
-        if app.front().iter().any(|line| line.contains("Window 'Print'")) {
-            return None;
-        }
-        app.automation.window_titled(" - Print").or_else(|| app.automation.window_named("Print"))
+        let older = || app.front().iter().any(|line| line.contains("Select Printer")).then(|| app.automation.window_named("Print")).flatten();
+        app.automation.window_titled(" - Print").or_else(older)
     });
     let dialog = dialog.unwrap_or_else(|| panic!("no print dialog: {:#?} {:#?}", app.automation.titles(), app.front()));
     assert!(automation::holds_web_view(app.window));

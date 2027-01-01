@@ -16,7 +16,7 @@ description = "Lumenna's core for the web client: the surface, exported to JavaS
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-boltffi = "=0.32.1"
+boltffi = "=0.33.2"
 lumenna-host = { path = "../../../crates/host", features = ["sync"] }
 # The screens' state, run beside the store in this worker.
 lumenna-app = { path = "../../../crates/app" }
@@ -39,7 +39,7 @@ js-sys = "0.3"
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
 console_error_panic_hook = "0.1"
 # SQLite's own durable browser storage, OPFS through sync access handles.
-sqlite-wasm-rs = { version = "0.6", default-features = false, features = ["wasm-bindgen"] }
+sqlite-wasm-rs = { version = "0.7", default-features = false, features = ["wasm-bindgen"] }
 sqlite-wasm-vfs = { version = "0.3", features = ["sahpool"] }
 
 [lints]

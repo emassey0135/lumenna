@@ -41,7 +41,7 @@ class OwnDialogsTest {
 
     private fun due(id: String, key: String) = Due(
         id, "Call Ada", "Call Ada, due now", null,
-        listOf(firing(key)), listOf(DueButton("dismiss", "Dismiss", "", ""), DueButton("carry", "Carry forward", "c", "")),
+        listOf(firing(key)), true, listOf(DueButton("dismiss", "Dismiss", "", ""), DueButton("carry", "Carry forward", "c", "")),
     )
 
     private fun firing(key: String) = DueReminder(

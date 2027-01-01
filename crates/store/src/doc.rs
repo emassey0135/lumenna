@@ -1973,7 +1973,7 @@ fn begin_text(state: &mut AutoCommit, name: &str, map: &ObjId, field: &str, says
 
 /// What the text `obj` of `doc` was made with.
 fn first_of(doc: &AutoCommit, obj: &ObjId) -> Option<String> {
-    doc.text_at(obj, &[doc.hash_for_opid(obj)?]).ok()
+    doc.text_at(obj, [doc.hash_for_opid(obj)?]).ok()
 }
 
 /// Commits what `state` was given at time zero, and the change that made.
@@ -2202,7 +2202,7 @@ impl<'a> Maker<'a> {
             let same = begun.as_ref().map_or(mine == target, |(id, _)| *id == target);
             if same && let Some(made) = at.doc.hash_for_opid(&mine) {
                 let since = self.within.iter().any(|([_, after], _)| after.contains(&made));
-                first = Some((at.doc.text_at(&mine, &[made])?, since));
+                first = Some((at.doc.text_at(&mine, [made])?, since));
             }
         }
         // Into one made empty here goes what it says, though nothing was done to it since the base.
@@ -2374,7 +2374,7 @@ impl<'a> Maker<'a> {
         let Some(name) = self.external.get(obj).cloned() else { return Ok(None) };
         let Some(mine) = at.child(key).obj else { return Ok(None) };
         let Some(made) = at.doc.hash_for_opid(&mine) else { return Ok(None) };
-        let first = at.doc.text_at(&mine, &[made])?;
+        let first = at.doc.text_at(&mine, [made])?;
         let by_word = crate::texts::had_words(at.doc, &mine, &[made]);
         let mut state = self.base(doc, obj)?;
         let (hash, bytes) = begin_text(&mut state, &name, obj, key, &first, by_word)?;
@@ -2432,7 +2432,7 @@ impl<'a> Maker<'a> {
     /// The document as it stood at `hash`.
     fn stood(&mut self, doc: &mut AutoCommit, hash: ChangeHash) -> Result<AutoCommit> {
         if let std::collections::btree_map::Entry::Vacant(vacant) = self.states.entry(hash) {
-            vacant.insert(doc.fork_at(&[hash])?);
+            vacant.insert(doc.fork_at([hash])?);
         }
         Ok(self.states.get_mut(&hash).map(AutoCommit::fork).unwrap_or_default())
     }

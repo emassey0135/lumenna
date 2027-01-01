@@ -17,7 +17,10 @@ pub enum Kind {
     List,
     Form,
     Ask,
+    /// The firmware's own choice: a menu.
     Choice,
+    /// bread-ui's options to pick one of, a list of its own.
+    Pick,
     Line,
     Editor,
     Message,
@@ -114,7 +117,12 @@ impl Native for Reader {
         20
     }
     fn rows(&mut self, screen: ScreenId, rows: &[Row]) -> Result<()> {
-        self.at(screen).rows = rows.iter().map(|row| (row.id, text(&row.label))).collect();
+        let shown = self.at(screen);
+        // Options are numbered from 0 by their places, where a screen's rows are from 1.
+        if shown.kind == Kind::List && screen != bread_app::ROOT && rows.first().is_some_and(|row| row.id == 0) {
+            shown.kind = Kind::Pick;
+        }
+        shown.rows = rows.iter().map(|row| (row.id, text(&row.label))).collect();
         Ok(())
     }
     /// A form's rows by index are its controls: an action row among them is an "action".

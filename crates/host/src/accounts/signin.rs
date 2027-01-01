@@ -265,7 +265,7 @@ pub(super) fn client(redirects: Redirects) -> Result<reqwest::Client> {
     #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
     let builder = {
         // Another part of the process may have chosen already, which is as good.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = std::sync::Arc::unwrap_or_clone(iroh::tls::default_provider()).install_default();
         let policy = match redirects {
             Redirects::Refused => reqwest::redirect::Policy::none(),
             Redirects::Followed => reqwest::redirect::Policy::custom(|attempt| {

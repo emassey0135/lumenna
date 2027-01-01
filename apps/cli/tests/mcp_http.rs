@@ -21,7 +21,7 @@ impl Listening {
     fn start(flags: &[&str]) -> Self {
         // reqwest is built with rustls and no provider (iroh's choice), so one is installed
         // before any client is made, though nothing here speaks TLS.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = std::sync::Arc::unwrap_or_clone(iroh::tls::default_provider()).install_default();
         let profile = tempfile::tempdir().unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_lum"))
             .args(["mcp", "--listen", "127.0.0.1:0"])

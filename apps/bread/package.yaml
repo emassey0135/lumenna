@@ -11,8 +11,8 @@ package:
   license: AGPL-3.0-or-later
   reboot-required: true
   depends:
-    # Before 0.4.6-1 the Braille Reader 2.6.0 spelled out everything an app speaks.
-    - bread-app-runtime >= 0.4.6-1
+    # bread-ui links the calls for reading aloud, which are 0.4.8's: with an older one nothing starts.
+    - bread-app-runtime >= 0.4.8-1
     - bread-menuext >= 0.3-2
   targets: [braille-reader-2.6.0, nls-ereader-3.0.1, nls-ereader-3.1.0]
 

@@ -16,6 +16,8 @@ cd "$(dirname "$0")/../.."
 build_vm=${BUILD_VM:-Windows 11}
 test_vm="Lumenna Windows Tests"
 snapshot=clean
+# The program itself: the one on the path is a shell script around it, which now and then takes a minute.
+prlctl='/Applications/Parallels Desktop.app/Contents/MacOS/prlctl'
 guest='C:\Users\elijah\lumenna-ui-tests'
 work=target/windows-vm
 case $PWD in "$HOME"/*) ;; *) echo "error: $PWD is not in the home folder, which is all the VM sees" >&2; exit 1 ;; esac
@@ -29,13 +31,26 @@ lockf -s -t 0 9 || { echo "error: another run has the test VM" >&2; exit 1; }
 
 # Runs a script in a VM, what it says going to a log. Parallels now and then refuses to run anything
 # (PrlJob_…: Invalid argument) and takes the same a moment later: tried again only where the script
-# never said it started.
+# never said it started. And now and then it never returns though the script has ended, so a script
+# says last that it finished, and with what, which is gone by.
 guest_run() {
-  local vm=$1 log=$2 status
+  local vm=$1 log=$2 status running finished
   shift 2
   for _ in 1 2 3 4 5; do
     status=0
-    prlctl exec "$vm" --current-user "$@" > "$log" 2>&1 || status=$?
+    "$prlctl" exec "$vm" --current-user "$@" > "$log" 2>&1 &
+    running=$!
+    while kill -0 "$running" 2> /dev/null; do
+      finished=$(tr -d '\r' < "$log" | sed -n 's/^finished \([0-9-]*\)$/\1/p')
+      if [ -n "$finished" ]; then
+        sleep 2
+        kill "$running" 2> /dev/null || true
+        wait "$running" 2> /dev/null || true
+        return "$((finished != 0))"
+      fi
+      sleep 1
+    done
+    wait "$running" || status=$?
     grep -q '^started' "$log" && return "$status"
     grep -q '^PrlJob_' "$log" || return "$status"
     sleep 5
@@ -63,6 +78,10 @@ lint='rem'
 sed 's/$/\r/' > "$work/build.cmd" <<EOF
 @echo off
 echo started
+call :build
+echo finished %errorlevel%
+exit /b %errorlevel%
+:build
 setlocal
 rem ring's C is built by Visual Studio's ARM64 clang.
 for /d %%d in ("C:\\Program Files\\Microsoft Visual Studio\\*") do for /d %%e in ("%%d\\*") do if exist "%%e\\VC\\Tools\\Llvm\\ARM64\\bin\\clang.exe" set "PATH=%%e\\VC\\Tools\\Llvm\\ARM64\\bin;%PATH%"
@@ -88,6 +107,10 @@ fi
 sed 's/$/\r/' > "$payload/run.cmd" <<EOF
 @echo off
 echo started
+call :tests
+echo finished %errorlevel%
+exit /b %errorlevel%
+:tests
 mkdir $guest\\target\\debug 2> nul
 copy /y %~dp0*.exe $guest\\target\\debug\\ > nul || exit /b 1
 cd /d $guest
@@ -95,21 +118,21 @@ set RUST_BACKTRACE=1
 target\\debug\\ui.exe --ignored --test-threads=1 $filter
 EOF
 
-id=$(prlctl snapshot-list "$test_vm" -j | python3 -c "
+id=$("$prlctl" snapshot-list "$test_vm" -j | python3 -c "
 import json, sys
 print(next((i for i, s in json.load(sys.stdin).items() if s['name'] == '$snapshot'), ''))")
 [ -n "$id" ] || { echo "error: $test_vm has no snapshot named $snapshot" >&2; exit 1; }
-stop() { prlctl stop "$test_vm" --kill > /dev/null 2>&1 || true; }
+stop() { "$prlctl" stop "$test_vm" --kill > /dev/null 2>&1 || true; }
 trap stop EXIT
 stop
-prlctl snapshot-switch "$test_vm" --id "$id" > /dev/null
-prlctl set "$test_vm" --shf-host-del payload > /dev/null 2>&1 || true
-prlctl set "$test_vm" --shf-host on > /dev/null
-prlctl set "$test_vm" --shf-host-add payload --path "$payload" --mode ro > /dev/null
-prlctl start "$test_vm" > /dev/null 2>&1 || true
+"$prlctl" snapshot-switch "$test_vm" --id "$id" > /dev/null
+"$prlctl" set "$test_vm" --shf-host-del payload > /dev/null 2>&1 || true
+"$prlctl" set "$test_vm" --shf-host on > /dev/null
+"$prlctl" set "$test_vm" --shf-host-add payload --path "$payload" --mode ro > /dev/null
+"$prlctl" start "$test_vm" > /dev/null 2>&1 || true
 ready=
 for _ in $(seq 60); do
-  if prlctl exec "$test_vm" --current-user cmd /c 'dir \\Mac\payload\run.cmd' > /dev/null 2>&1; then ready=1; break; fi
+  if "$prlctl" exec "$test_vm" --current-user cmd /c 'dir \\Mac\payload\run.cmd' > /dev/null 2>&1; then ready=1; break; fi
   sleep 2
 done
 [ -n "$ready" ] || { echo "error: $test_vm did not come up signed in, with the shared folder" >&2; exit 1; }

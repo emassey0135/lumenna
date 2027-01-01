@@ -37,7 +37,7 @@ Import-Certificate -FilePath "$work\ci.cer" -CertStoreLocation Cert:\LocalMachin
 # The Windows App Runtime the package depends on for its widget, which the Store would install
 # with it: taken from Microsoft's own NuGet package of it where the runner has none.
 $runtime = 'Microsoft.WindowsAppRuntime.2'
-$runtimeVersion = '2.5.1'
+$runtimeVersion = '2.7.2'
 if (-not (Get-AppxPackage -Name $runtime | Where-Object { "$($_.Architecture)" -eq $machine })) {
     $ProgressPreference = 'SilentlyContinue'
     $nuget = "$work\runtime.zip"

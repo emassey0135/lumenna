@@ -60,7 +60,7 @@ impl ksni::Tray for Tray {
     }
 
     /// A click on the icon shows the window.
-    fn activate(&mut self, _x: i32, _y: i32) {
+    fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
         post(Event::Command("show".to_owned()));
     }
 
@@ -78,7 +78,7 @@ impl ksni::Tray for Tray {
             menu.push(
                 StandardItem {
                     label: crate::menus::label(&item.id, &item.title, item.asks),
-                    activate: Box::new(move |_: &mut Self| post(Event::Command(id.clone()))),
+                    activate: Box::new(move |_: &mut Self, _| post(Event::Command(id.clone()))),
                     ..Default::default()
                 }
                 .into(),
@@ -97,7 +97,7 @@ fn timer_items(control: &TimerControl) -> Vec<MenuItem<Tray>> {
         StandardItem {
             label: crate::menus::label("timer", label, false),
             enabled,
-            activate: Box::new(move |_: &mut Tray| post(press())),
+            activate: Box::new(move |_: &mut Tray, _| post(press())),
             ..Default::default()
         }
         .into()

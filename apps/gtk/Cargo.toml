@@ -26,7 +26,7 @@ futures-util = { version = "0.3", default-features = false }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "background", "global_shortcuts", "gtk4", "open_uri"] }
 # The shortcuts from anywhere on X11 without the GlobalShortcuts portal: a key grab.
 x11rb = { version = "0.14", default-features = false }
-ksni = { version = "0.3", default-features = false, features = ["async-io"] }
+ksni = { version = "0.4", default-features = false, features = ["zruntime"] }
 adw = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
 
 [lints]
