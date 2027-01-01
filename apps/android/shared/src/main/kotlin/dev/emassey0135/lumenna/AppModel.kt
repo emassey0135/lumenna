@@ -50,6 +50,9 @@ class AppModel(
 
         /** Never used again, so a turn still on its way for a window that closed is drawn by none. */
         val numbers = java.util.concurrent.atomic.AtomicInteger(0)
+
+        /** What the app was last told this device can do, which is every screen's. */
+        var able: Abilities? = null
     }
 
     private val screens: Screens = beside?.screens ?: Screens()
@@ -81,20 +84,21 @@ class AppModel(
      * person chose (`geo:`). One that [prints] gives a page to Android's own printing, and any other is
      * given it as a file to keep; one that [draws] shows a day beside its list, which no braille device does.
      * Where the page a calendar service is signed in to on comes back to is [browser]. One that can open
-     * another window beside this one has [windows], told again as the room for one comes and goes.
+     * another window beside this one has [windows], told again as the room for one comes and goes, by the
+     * window in front: one on another display may have room where this has none. Told the same, the app is not.
      */
     fun able(
         files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false, draws: Boolean = false, browser: ComesBack = ComesBack.NOWHERE,
         windows: Boolean = false,
-    ) =
-        send(
-            ShellEvent.Abilities(
-                Abilities(
-                    files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
-                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = browser, windows = windows,
-                ),
-            ),
+    ) {
+        val can = Abilities(
+            files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
+            calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = browser, windows = windows,
         )
+        if (closed || can == screens.able) return
+        screens.able = can
+        send(ShellEvent.Abilities(can))
+    }
 
     // The app's minutes, what is now and what is due, and what another process wrote: only
     // while the app is in front, where they are shown. Away, a tick each minute made a turn

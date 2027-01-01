@@ -50,8 +50,8 @@ impl Shows {
         let said = [
             ("day", self.day.map(|day| day.to_string())),
             ("period", self.period.map(|period| period.as_str().to_owned())),
-            // One line, whatever was pasted into it.
-            ("filter", self.filter.as_ref().map(|filter| filter.split_whitespace().collect::<Vec<_>>().join(" "))),
+            // One line, whatever was pasted into it, and otherwise as typed: spaces count inside quotation marks.
+            ("filter", self.filter.as_ref().map(|filter| filter.replace(['\n', '\r'], " "))),
             ("row", self.row.clone()),
         ];
         let lines = said.into_iter().filter_map(|(word, says)| Some(format!("\n{word} {}", says?)));
@@ -196,5 +196,7 @@ mod tests {
         let shows = Shows { place: "tasks".to_owned(), filter: Some("p1\nrow x".to_owned()), ..Shows::default() };
         assert_eq!(Shows::read(&shows.text()).filter.as_deref(), Some("p1 row x"));
         assert_eq!(Shows::read(&shows.text()).row, None);
+        let spaced = Shows { place: "tasks".to_owned(), filter: Some("search:\"buy  milk\" ".to_owned()), ..Shows::default() };
+        assert_eq!(Shows::read(&spaced.text()), spaced, "spaces as typed");
     }
 }
