@@ -190,6 +190,7 @@ impl Shell for Notifying {
             "notices": turn.notices,
             "background": turn.background,
             "opening": turn.opening,
+            "windows": turn.windows,
         }));
     }
 }

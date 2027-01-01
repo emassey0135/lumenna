@@ -99,6 +99,7 @@ class Session:
                     draws=False,
                     prints=False,
                     browser=self.lumenna.ComesBack.TO_A_PORT,
+                    windows=False,
                 )
             ),
             # Its background service, and whether it is on.

@@ -52,6 +52,8 @@ pub enum Shell {
     Background(bool),
     /// Open the first of these the platform has something for, else say why not.
     Open(lumenna_app::Opening),
+    /// Open a window beside this one, and hand it this as its first event (`Event::Window`).
+    Window(String),
 }
 
 /// What is left of `effects` for the shell, drawing once and first: everything the
@@ -86,6 +88,8 @@ fn left(effects: Vec<Effect>, screen: Option<lumenna_app::ScreenId>) -> Vec<Shel
             Effect::Background(request) => shell.push(Shell::Background(request.operation.on)),
             Effect::Open(request) if screen.is_some_and(|screen| screen != request.operation.screen) => {}
             Effect::Open(request) => shell.push(Shell::Open(request.operation)),
+            Effect::Window(request) if screen.is_some_and(|screen| screen != request.operation.screen) => {}
+            Effect::Window(request) => shell.push(Shell::Window(request.operation.shows)),
             Effect::Watch(_) | Effect::Host(_) | Effect::Network(_) => {}
         }
     }

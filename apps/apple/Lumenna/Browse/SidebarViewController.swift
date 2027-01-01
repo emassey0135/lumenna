@@ -43,12 +43,6 @@ final class SidebarViewController: AppListViewController {
         (core.app.sidebarItems() + [AppItem(key: "settings", title: Commands.title("settings"))], "")
     }
 
-    /// A place, in a window beside this one.
-    override func opensWindow(_ item: AppItem) -> (() -> Void)? {
-        guard UIApplication.shared.supportsMultipleScenes, case let .place(place)? = core.app.sidebarEntry(item.key)?.kind else { return nil }
-        return { [weak self] in WindowPlace.open(place, from: self) }
-    }
-
     override func open(_ item: AppItem) {
         guard item.key != "settings" else { return chose(.settings) }
         guard let entry = core.app.sidebarEntry(item.key) else { return }

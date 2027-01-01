@@ -24,6 +24,9 @@ use lumenna_records::{ActionKind, Answer};
 pub enum ShellEvent {
     /// Go to a place.
     Open(Place),
+    /// What a window was opened to show (`Turn::windows`), its first event; a place's own text
+    /// (`route_id`) is one too.
+    Window(String),
     /// Show Home: the places, then what can be done from anywhere. Only a shell that shows one.
     Home,
     /// The person moved to a row.
@@ -146,6 +149,7 @@ impl From<ShellEvent> for Event {
     fn from(event: ShellEvent) -> Self {
         match event {
             ShellEvent::Open(place) => Event::Open(place),
+            ShellEvent::Window(shows) => Event::Window(shows),
             ShellEvent::Home => Event::Home,
             ShellEvent::Focus(key) => Event::Focus(key),
             ShellEvent::Hold(side, key) => Event::Hold(side, key),
@@ -196,6 +200,7 @@ impl TryFrom<Event> for ShellEvent {
     fn try_from(event: Event) -> Result<Self, Event> {
         Ok(match event {
             Event::Open(place) => ShellEvent::Open(place),
+            Event::Window(shows) => ShellEvent::Window(shows),
             Event::Home => ShellEvent::Home,
             Event::Focus(key) => ShellEvent::Focus(key),
             Event::Hold(side, key) => ShellEvent::Hold(side, key),

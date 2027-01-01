@@ -143,12 +143,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let front { bring(front) } else { showMainWindow(nil) }
     }
 
-    /// A window beside the others on `place`, over a screen of its own: New Window, and a place's Open in New
-    /// Window.
-    func openWindow(on place: LumennaApp.Place) {
+    /// A window beside the others on what the app said it `shows`, over a screen of its own: New Window, and a
+    /// place's or a row's Open in New Window.
+    func openWindow(showing shows: String) {
         guard let core else { return }
         let beside = front?.window
-        let opened = MainWindowController(core: core.another(on: place), place: place)
+        let opened = MainWindowController(core: core.another(showing: shows))
         opened.cameToFront = { [weak self] in self?.last = $0 }
         opened.closed = { [weak self] gone in
             self?.others.removeAll { $0 === gone }
@@ -350,13 +350,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return
         }
         switch id {
-        case "new-window": openWindow(on: app?.view.place ?? .today)
         case "about": showAbout(nil)
         case "settings": showSettings(nil)
         case "back-up": core.backUpNow { [weak self] failed in self?.front?.window?.showFailure(failed) }
         case "sync-now": syncNowFromMenu(nil)
-        // The timer as it is, said, from wherever the window is.
-        case "time-left": app?.key(id)
+        // The timer as it is, said, from wherever the window is; and a window on what this one shows.
+        case "time-left", "new-window": app?.key(id)
         case "undo": undoChange()
         case "redo": redoChange()
         case "new-task": newTask()

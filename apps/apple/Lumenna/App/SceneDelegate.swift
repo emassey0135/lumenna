@@ -24,22 +24,23 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.tintColor = .lumennaTint
         switch AppDelegate.core {
         case let .success(app):
-            let place = WindowPlace.place(connectionOptions.userActivities.first ?? session.stateRestorationActivity, app) ?? .today
+            let shows = WindowPlace.shows(connectionOptions.userActivities.first ?? session.stateRestorationActivity)
             let core: Core
             if Self.onFirst == nil {
                 Self.onFirst = self
                 core = app
                 // Another window's has its question or its line still open, which are not this one's.
                 if let last = Self.lastOnFirst, last != session.persistentIdentifier { core.app.startOver() }
+                if let shows { core.app.show(window: shows) }
                 Self.lastOnFirst = session.persistentIdentifier
             } else {
-                core = app.another(on: place)
+                core = app.another(showing: shows ?? LumennaApp.routeId(route: .place(.today)))
             }
             self.core = core
             core.app.scene = scene
             // The iPad's sidebar, as on the Mac; the iPhone's tabs.
             window.rootViewController = UIDevice.current.userInterfaceIdiom == .pad
-                ? IPadRoot(core: core, place: place) : RootTabs(core: core)
+                ? IPadRoot(core: core, showing: shows) : RootTabs(core: core)
         case let .failure(error):
             // Nothing works without the store, so say why plainly rather than showing an
             // empty list that looks like there is nothing to do.
@@ -147,7 +148,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// The place it shows, which iPadOS keeps for when it brings the window back.
     func stateRestorationActivity(for scene: UIScene) -> NSUserActivity? {
         guard scene.session.role == .windowApplication, UIApplication.shared.supportsMultipleScenes else { return nil }
-        return core?.app.view.place.map(WindowPlace.activity)
+        return core?.app.view.place.map { WindowPlace.activity(LumennaApp.routeId(route: .place($0))) }
     }
 
     func sceneDidEnterBackground(_ scene: UIScene) {
@@ -158,31 +159,30 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-/// A window's place as iPadOS keeps it, and hands it to a new window: the core's text of it (`routeId`),
-/// which opens nothing once its project or label has gone.
+/// What a window shows as iPadOS keeps it, and hands it to a new window: the core's text, a place's (`routeId`)
+/// where the window is brought back, and what the app said it shows where it is a new one (`Turn.windows`).
 enum WindowPlace {
     private static let type = (Bundle.main.bundleIdentifier ?? "") + ".place"
     private static let key = "place"
 
-    static func activity(_ place: LumennaApp.Place) -> NSUserActivity {
+    static func activity(_ shows: String) -> NSUserActivity {
         let activity = NSUserActivity(activityType: type)
-        activity.userInfo = [key: LumennaApp.routeId(route: .place(place))]
+        activity.userInfo = [key: shows]
         // On this device alone.
         activity.isEligibleForHandoff = false
         return activity
     }
 
-    static func place(_ activity: NSUserActivity?, _ core: Core) -> LumennaApp.Place? {
-        guard let activity, activity.activityType == type, let kept = activity.userInfo?[key] as? String,
-              case let .place(place)? = core.app.reopened(kept) else { return nil }
-        return place
+    static func shows(_ activity: NSUserActivity?) -> String? {
+        guard let activity, activity.activityType == type else { return nil }
+        return activity.userInfo?[key] as? String
     }
 
-    /// A window on `place`, beside the one `screen` is in.
-    static func open(_ place: LumennaApp.Place, from screen: UIViewController?) {
+    /// A window on what it `shows`, beside `scene`.
+    static func open(_ shows: String, from scene: UIWindowScene?) {
         let options = UIWindowScene.ActivationRequestOptions()
-        options.requestingScene = screen?.view.window?.windowScene
-        UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(role: .windowApplication, userActivity: activity(place), options: options)) {
+        options.requestingScene = scene
+        UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(role: .windowApplication, userActivity: activity(shows), options: options)) {
             Announcer.say($0.localizedDescription)
         }
     }

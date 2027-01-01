@@ -18,7 +18,7 @@ final class WindowTests: XCTestCase {
     }
 
     func testAnotherWindowHasAPlaceAndAQuestionOfItsOwnAndSaysWhatIsDoneInIt() throws {
-        let beside = core.another(on: .tasks)
+        let beside = core.another(showing: "tasks")
         core.app.send(.open(.today))
         waitUntil { beside.app.view.ready && self.core.app.view.place == .today }
         XCTAssertEqual(beside.app.view.place, .tasks)
@@ -31,7 +31,7 @@ final class WindowTests: XCTestCase {
     }
 
     func testAWindowThatClosedIsNotOpenedAgainByWhatItsScreensSendAsTheyGo() {
-        let beside = core.another(on: .tasks)
+        let beside = core.another(showing: "tasks")
         waitUntil { beside.app.view.ready }
         beside.app.close()
         beside.app.send(.open(.blocks))
@@ -40,12 +40,23 @@ final class WindowTests: XCTestCase {
         XCTAssertTrue(core.app.view.ready, "and the first's is not")
     }
 
-    func testAWindowIsBroughtBackOnThePlaceItWasLeftOnWhileThereIsOne() {
+    func testAWindowIsBroughtBackOnWhatItWasLeftOn() {
+        XCTAssertEqual(WindowPlace.shows(WindowPlace.activity("upcoming")), "upcoming")
+        XCTAssertNil(WindowPlace.shows(nil))
+        XCTAssertNil(WindowPlace.shows(NSUserActivity(activityType: "dev.example.other")))
+        // Its project gone since, on today.
         waitUntil { self.core.app.view.ready }
-        XCTAssertEqual(WindowPlace.place(WindowPlace.activity(.upcoming), core), .upcoming)
-        XCTAssertNil(WindowPlace.place(nil, core))
-        XCTAssertNil(WindowPlace.place(NSUserActivity(activityType: "dev.example.other"), core))
-        let gone = LumennaApp.Place.project(id: UUID().uuidString, name: "Garden")
-        XCTAssertNil(WindowPlace.place(WindowPlace.activity(gone), core))
+        XCTAssertEqual(core.another(showing: "project:\(UUID().uuidString)").app.view.place, .today)
+    }
+
+    func testAnIPadsNewWindowHasTheTaskKeptInHandOpenBesideItsList() throws {
+        core.app.send(.quickAdd("Call Sam"))
+        core.app.send(.quickAdd("Buy milk"))
+        waitUntil { self.core.app.view.list?.items.count == 2 }
+        let milk = try XCTUnwrap(core.app.view.list?.items.first { $0.row.title == "Buy milk" }?.key)
+        let beside = core.another(showing: "tasks\nrow \(milk)")
+        XCTAssertEqual(beside.app.view.focus, milk)
+        XCTAssertTrue(IPadRoot(core: beside, showing: "tasks\nrow \(milk)").hasOpen)
+        XCTAssertFalse(IPadRoot(core: core.another(showing: "tasks"), showing: "tasks").hasOpen, "a place alone opens no task")
     }
 }

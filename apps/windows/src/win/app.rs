@@ -290,8 +290,8 @@ pub fn run() {
     APP.with(|slot| slot.borrow_mut().take());
 }
 
-/// A window beside the others drawing `screen`, on `place`, until it closes: its whole thread.
-pub fn run_beside(screen: Screen, shared: Shared, place: Place) {
+/// A window beside the others drawing `screen`, on what it `shows`, until it closes: its whole thread.
+pub fn run_beside(screen: Screen, shared: Shared, shows: String) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
@@ -303,7 +303,10 @@ pub fn run_beside(screen: Screen, shared: Shared, place: Place) {
         screens::add(number, main);
         // Shown first, since focus stays only in a window that is.
         app.show_window();
-        app.go(place, true);
+        // The first event of its screen.
+        app.crux.send(ShellEvent::Window(shows));
+        app.present(app.crux.view().place.unwrap_or(Place::Today));
+        app.focus_content();
         message_loop(&app);
         app.crux.close();
         APP.with(|slot| slot.borrow_mut().take());
@@ -450,7 +453,7 @@ impl App {
         // lines leave it out.
         crux.send(ShellEvent::Checkboxes(true));
         // What a shell that never says can, links, and it comes with a `lum` for Claude Desktop.
-        crux.send(ShellEvent::Abilities(Abilities { links: true, claude_desktop: true, draws: true, prints: true, browser: ComesBack::ToAPort, ..Abilities::default() }));
+        crux.send(ShellEvent::Abilities(Abilities { links: true, claude_desktop: true, draws: true, prints: true, browser: ComesBack::ToAPort, windows: true, ..Abilities::default() }));
         // How pairing's sentences call this device; it finds devices on its own network.
         crux.send(ShellEvent::PairingAs { called: super::words().this_device.clone(), nearby: true });
         // Whether it opens at sign-in, the app's setting of keeping Lumenna running.
@@ -720,6 +723,9 @@ impl App {
                     app.say(&opening.unopened);
                 }
             });
+        }
+        for shows in turn.windows {
+            self.defer(move |app| screens::open_beside(app, shows));
         }
         // An export the app made, saved where the person chooses, an event for somebody else given to
         // the Share sheet, and a page to print, once this turn is drawn.
@@ -1041,10 +1047,16 @@ impl App {
     /// into it.
     pub fn go(&self, place: Place, focus: bool) {
         self.show_place(place);
-        if focus
-            && let Some(content) = self.content() {
-                controls::focus(content.view().focus_target());
-            }
+        if focus {
+            self.focus_content();
+        }
+    }
+
+    /// Moves focus into the middle pane.
+    fn focus_content(&self) {
+        if let Some(content) = self.content() {
+            controls::focus(content.view().focus_target());
+        }
     }
 
     /// Opens a place: the app goes there, and the middle pane shows it.
@@ -1422,7 +1434,6 @@ impl App {
             "show" => {
                 screens::on_first(App::show_window);
             }
-            "new-window" => screens::open_beside(self, self.place_shown().unwrap_or(Place::Today)),
             "close-window" => self.close_window(),
             "quit" => self.exit(),
             "next-pane" => self.move_pane(1),

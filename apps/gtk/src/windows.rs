@@ -15,7 +15,6 @@ use std::time::Duration;
 
 use gtk::glib;
 use gtk::prelude::*;
-use lumenna_records::places::Place;
 
 use crate::window::App;
 
@@ -131,11 +130,11 @@ pub fn add(app: &Rc<App>) {
     ALL.with_borrow_mut(|all| all.push(Rc::clone(app)));
 }
 
-/// A window beside the others on `place`.
-pub fn open(from: &App, place: Place) {
-    let app = App::beside(from, &place);
+/// A window beside the others, on what the app said it `shows` (`Turn::windows`).
+pub fn open(from: &App, shows: String) {
+    let app = App::beside(from, shows);
     add(&app);
-    within(&app, || app.open_on(place));
+    within(&app, || app.open_beside());
 }
 
 /// `app`'s window is closing for good, and its screen with it.

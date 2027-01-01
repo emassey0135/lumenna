@@ -254,6 +254,11 @@ impl Lumenna {
                 model.go(place);
                 return render();
             }
+            // A window is the shell's to open, over a screen that begins on what this says.
+            ActionKind::OpenWindow => {
+                model.open = None;
+                return render().and(crate::windows::ask(action.target));
+            }
             // Opening something outside Lumenna is the shell's, which is handed what to try.
             ActionKind::OpenPlace | ActionKind::Join => {
                 let given = action.other.unwrap_or_default();

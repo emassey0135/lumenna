@@ -12,7 +12,7 @@ use lumenna_records::places::Place;
 use crate::asking::Open;
 use crate::held::Spot;
 use crate::host::{Arrival, For, Writing};
-use crate::{Announce, DayView, Effect, Event, Item, blockform, day, details, due, list, network, proposal, settings, typing, view};
+use crate::{Announce, DayView, Effect, Event, Item, blockform, day, details, due, list, network, proposal, settings, typing, view, windows};
 
 /// A screen's identifier: the window, buffer or tab showing it. Screen 0 is every shell's first.
 pub type ScreenId = u32;
@@ -327,7 +327,28 @@ impl Screen {
     /// The rows of the list shown, the task list's or a task place's.
     pub(crate) fn items(&self) -> Option<Vec<Item>> {
         let rows = self.listing()?.ok()?;
-        Some(list::items(&rows, &self.folded))
+        Some(self.items_of(&rows))
+    }
+
+    /// `rows` as this screen shows them: folded as they are here, each that opens a place or a day offering
+    /// it in a window of its own too, where the shell can open one.
+    pub(crate) fn items_of(&self, rows: &lumenna_records::Rows) -> Vec<Item> {
+        let mut items = list::items(rows, &self.folded);
+        if self.abilities.windows {
+            items.iter_mut().for_each(|item| windows::offer(&mut item.row.actions));
+        }
+        items
+    }
+
+    /// The sidebar as it is folded here, its places opening in windows of their own where the shell can open
+    /// one. Empty until the store has come.
+    pub(crate) fn sidebar(&self) -> Vec<lumenna_records::places::SidebarEntry> {
+        let Some(store) = &self.store else { return Vec::new() };
+        let mut entries = lumenna_records::places::sidebar(&store.snapshot, &store.now);
+        if self.abilities.windows {
+            windows::offer_places(&mut entries);
+        }
+        view::folded_sidebar(entries, &self.sidebar_folded)
     }
 
     /// When each task would be done, worked out once for each change to the store and each hour of the day: it

@@ -17,6 +17,7 @@ import dev.emassey0135.lumenna.app.Place
 import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.linkLaunch
 import dev.emassey0135.lumenna.app.routeId
+import dev.emassey0135.lumenna.app.windowKeepsRow
 import dev.emassey0135.lumenna.app.SidebarGroup
 import dev.emassey0135.lumenna.app.TabKind
 import androidx.compose.material3.NavigationRail
@@ -168,6 +169,9 @@ private fun Screen.destination(): Destination? = when (this) {
     else -> null
 }
 
+/** The screen of [place], which the app went to itself: a day it shows is kept, where opening Today shows today. */
+private fun went(place: Place): Screen = if (place == Place.Today) Screen.Day(followed = true) else Destination.At(place).screen()
+
 /** Whether this screen draws the app's [place]. */
 private fun Screen.shows(place: Place): Boolean = (destination() as? Destination.At)?.place isPlace place
 
@@ -273,16 +277,18 @@ fun LumennaApp(
     val shownView by core.app.view.collectAsState()
     val sidebar = shownView?.sidebar.orEmpty()
     val tabs = remember(sidebar) { arrangement(sidebar).tabs }
-    // The place its window was opened to show, a tab of its own or inside Browse; else today.
-    val opens = remember(core) { core.opensOn?.let(core.app::placeOf) }
+    // The place its window was opened to show, which the app shows already, a tab of its own or inside
+    // Browse; else today. A task kept in hand there has its details open beside it where there is room.
+    val opens = remember(core) { core.opensOn?.let { core.app.view.value?.place } }
     val opensIn = opens?.let { place -> TabKind.Place(place).takeIf { kind -> tabs.any { it.kind == kind } } ?: TabKind.Browse }
     var tabKey by rememberSaveable { mutableStateOf((opensIn ?: TODAY).key()) }
     val stacks = rememberSaveable(saver = remember(core) { stacksSaver(core.app) }) {
         mutableMapOf<String, SnapshotStateList<Screen>>().apply {
             if (opens == null) return@apply
-            val screen = Destination.At(opens).screen()
-            this[WIDE] = mutableStateListOf(screen)
-            if (opensIn == TabKind.Browse) this[TabKind.Browse.key()] = mutableStateListOf(Screen.Browse, screen)
+            val screen = went(opens)
+            val task = core.app.view.value?.details?.task?.id?.takeIf { core.opensOn?.let(::windowKeepsRow) == true }
+            this[WIDE] = listOfNotNull(screen, task?.let(Screen::Task)).toMutableStateList()
+            this[opensIn!!.key()] = if (opensIn == TabKind.Browse) mutableStateListOf(Screen.Browse, screen) else mutableStateListOf(screen)
         }
     }
     fun stackOf(kind: TabKind) = stacks.getOrPut(kind.key()) { mutableStateListOf(kind.root()) }
@@ -299,11 +305,13 @@ fun LumennaApp(
     // What this phone can do that settings depend on: it saves and picks files, keeps backups on
     // a schedule (in its own storage, `backUpIfDue`), and has no About of its own, so About is a
     // settings page.
-    LaunchedEffect(core) {
-        core.app.able(files = true, ownAbout = false, links = true, prints = true, draws = true, browser = ComesBack.TO_AN_ANDROID_APP)
+    val windows = roomForWindows()
+    LaunchedEffect(core, windows) {
+        core.app.able(files = true, ownAbout = false, links = true, prints = true, draws = true, browser = ComesBack.TO_AN_ANDROID_APP, windows = windows)
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(core) { core.app.openings.collect { Outside.open(context, core, it) } }
+    LaunchedEffect(core) { core.app.windows.collect { context.startActivity(Windows.intent(context, it)) } }
 
     // The core's sentence for each change, said politely: a snackbar is a live region, and
     // Material gives it the time the person's accessibility settings ask for. A newer one takes
@@ -382,7 +390,7 @@ fun LumennaApp(
                 if (appPlace == null || was == null || was isPlace appPlace) return@LaunchedEffect
                 val to = Destination.At(appPlace)
                 val day = appPlace == Place.Today
-                val shown = if (day) Screen.Day(followed = true) else to.screen()
+                val shown = went(appPlace)
                 if (wide) {
                     if (placeStack.first().shows(was)) {
                         placeStack.clear()
@@ -418,7 +426,7 @@ fun LumennaApp(
              * it closes the question it was gone to for (Energy Today's).
              */
             fun follow(place: Place, vararg screens: Screen) {
-                val screen = if (place == Place.Today) Screen.Day(followed = true) else Destination.At(place).screen()
+                val screen = went(place)
                 if (wide) {
                     placeStack.clear()
                     placeStack.add(screen)
@@ -501,7 +509,7 @@ fun LumennaApp(
             )) {
                 androidx.compose.runtime.key(command) { Offer(command) { command.id?.let { core.app.send(ShellEvent.Key(it)) } } }
             }
-            rememberNewWindow()?.let { open -> Offer(Command.NEW_WINDOW) { open(core.app.view.value?.place ?: Place.Today) } }
+            if (windows) Offer(Command.NEW_WINDOW) { core.app.send(ShellEvent.Key("new-window")) }
             Offer(Command.SETTINGS) { go(TabKind.Settings) }
             Offer(Command.SYNC_NOW) { core.app.syncNow() }
 

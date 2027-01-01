@@ -119,7 +119,7 @@ impl Screen {
         match side {
             Side::Sidebar => {
                 let key = self.sidebar_held.key.as_ref()?;
-                let entries = crate::view::folded_sidebar(lumenna_records::places::sidebar(&store.snapshot, &store.now), &self.sidebar_folded);
+                let entries = self.sidebar();
                 entries.into_iter().find(|entry| &entry.key == key).map(|entry| entry.actions)
             }
             Side::Reminders => {
@@ -143,7 +143,7 @@ impl Screen {
         let Some(store) = &self.store else { return Vec::new() };
         let kinds = |actions: Vec<lumenna_records::Action>| actions.into_iter().map(|action| action.kind).collect::<Vec<_>>();
         match side {
-            Side::Sidebar => crate::view::folded_sidebar(lumenna_records::places::sidebar(&store.snapshot, &store.now), &self.sidebar_folded)
+            Side::Sidebar => self.sidebar()
                 .into_iter()
                 .flat_map(|entry| kinds(entry.actions))
                 .collect(),
@@ -191,7 +191,7 @@ impl Screen {
     pub(crate) fn side_keys(&self, side: Side) -> Vec<String> {
         let Some(store) = &self.store else { return Vec::new() };
         match side {
-            Side::Sidebar => crate::view::folded_sidebar(lumenna_records::places::sidebar(&store.snapshot, &store.now), &self.sidebar_folded)
+            Side::Sidebar => self.sidebar()
                 .into_iter()
                 .filter(|entry| !entry.hidden)
                 .map(|entry| entry.key)

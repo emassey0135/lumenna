@@ -223,7 +223,7 @@ fn said(shell: &[Shell]) -> Vec<&str> {
         .iter()
         .filter_map(|s| match s {
             Shell::Announce(text) | Shell::Heading(text) => Some(text.as_str()),
-            Shell::Render | Shell::Save(_) | Shell::Notify(_) | Shell::Background(_) | Shell::Open(_) => None,
+            Shell::Render | Shell::Save(_) | Shell::Notify(_) | Shell::Background(_) | Shell::Open(_) | Shell::Window(_) => None,
         })
         .collect()
 }
@@ -6885,4 +6885,123 @@ fn a_project_from_a_template_is_gone_on_to_inside_the_one_shown() {
     assert_eq!(view.title, "Client");
     let depths: Vec<(String, u32)> = view.sidebar.into_iter().filter(|e| e.title.starts_with("Client")).map(|e| (e.title, e.depth)).collect();
     assert_eq!(depths, [("Client".to_owned(), 1), ("Clients".to_owned(), 1), ("Client".to_owned(), 2)]);
+}
+
+/// What the windows `shell` is asked to open show.
+fn windows(shell: &[Shell]) -> Vec<String> {
+    shell.iter().filter_map(|s| if let Shell::Window(shows) = s { Some(shows.clone()) } else { None }).collect()
+}
+
+/// Lets `app` open windows, as the Mac, Windows and GTK do.
+fn with_windows(app: &mut App) {
+    app.send(Event::Abilities(lumenna_app::Abilities { windows: true, ..Default::default() }));
+}
+
+#[test]
+fn a_new_window_keeps_the_row_in_hand_its_details_and_the_filter() {
+    let mut app = App::new();
+    with_windows(&mut app);
+    for title in ["Essay p1", "Laundry", "Sweep p1"] {
+        app.add(title);
+    }
+    app.send(Event::Filter("p1".to_owned()));
+    let sweep = app.id_of("Sweep");
+    app.send(Event::Focus(sweep.clone()));
+    let asked = app.send(Event::Key("new-window".to_owned()));
+    let [shows] = windows(&asked).try_into().expect("one window");
+    let opened = app.send_on(1, Event::Window(shows));
+    assert!(said(&opened).is_empty(), "a window says its own name");
+    let view = app.view_on(1);
+    assert_eq!(view.focus, Some(sweep));
+    assert_eq!(view.details.unwrap().task.title, "Sweep");
+    assert_eq!(view.list.unwrap().items.len(), 2, "filtered as the first is");
+    // Each goes its own way from there.
+    app.send_on(1, Event::Open(Place::Upcoming));
+    assert_eq!(app.view().place, Some(Place::Tasks));
+}
+
+#[test]
+fn a_new_window_on_a_day_shows_that_day_with_the_block_in_hand() {
+    let mut app = App::new();
+    with_windows(&mut app);
+    let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap().to_string();
+    block(&mut app, "Deep work", "09:00", &tomorrow, None);
+    app.send(Event::Open(Place::Today));
+    app.send(Event::Day(DayMove::Next));
+    let deep = app.view().day.unwrap().items.iter().find(|item| item.block.is_some()).unwrap().key.clone();
+    app.send(Event::Focus(deep.clone()));
+    let [shows] = windows(&app.send(Event::Key("new-window".to_owned()))).try_into().expect("one window");
+    app.send_on(1, Event::Window(shows));
+    let view = app.view_on(1);
+    assert_eq!(view.day.unwrap().date, tomorrow);
+    assert_eq!(view.focus, Some(deep));
+}
+
+#[test]
+fn a_day_a_week_and_a_project_listed_open_in_windows_of_their_own() {
+    let mut app = App::over(|lumenna| {
+        lumenna.add_project("Work", None).unwrap();
+    });
+    with_windows(&mut app);
+    app.add("Essay #Work friday");
+    // A week of the quarter, from Weeks and Months: that week.
+    app.send(Event::Key("show-quarter".to_owned()));
+    let week = app.items().last().unwrap().key.clone();
+    let open = |app: &mut App, screen: ScreenId, key: &str| {
+        let list = app.view().list.unwrap();
+        let item = list.items.iter().find(|item| item.key == key).unwrap();
+        let offered = item.actions.iter().map(|at| list.offered[*at as usize].clone()).find(|o| o.kind == ActionKind::OpenWindow).expect("offered");
+        assert_eq!(offered.title, "Open in New Window");
+        let asked = app.send(Event::ActOn(ActingOn::Row(key.to_owned()), offered));
+        let [shows] = windows(&asked).try_into().expect("one window");
+        app.send_on(screen, Event::Window(shows));
+        app.view_on(screen)
+    };
+    let place = app.view().place;
+    let shown = open(&mut app, 1, &week);
+    assert_eq!(app.view().place, place, "this window stays");
+    assert_eq!(shown.place, Some(Place::Weeks));
+    let first = week.strip_prefix("week:").unwrap();
+    assert!(shown.list.unwrap().items.iter().any(|item| item.key == first), "the week's own days");
+    // A day of it.
+    app.send(Event::Key("show-week".to_owned()));
+    let day = app.items().into_iter().map(|item| item.key).find(|key| *key != jiff::ZonedDateTime::now().date().to_string()).unwrap();
+    assert_eq!(open(&mut app, 2, &day).day.unwrap().date, day);
+    // A project that Looking Ahead lists.
+    app.send(Event::Open(Place::Ahead));
+    let work = app.items().into_iter().find(|item| item.row.role == "project" && item.row.title == "Work");
+    let Some(work) = work else { panic!("Work is among the projects: {:?}", app.titles()) };
+    assert_eq!(open(&mut app, 3, &work.key).title, "Work");
+}
+
+#[test]
+fn a_place_of_the_sidebar_opens_in_a_window_only_where_the_shell_has_windows() {
+    let mut app = App::over(|lumenna| {
+        lumenna.add_project("Work", None).unwrap();
+    });
+    let offers = |app: &App| {
+        let sidebar = app.view().sidebar;
+        sidebar.into_iter().filter(|entry| entry.offered.iter().any(|o| o.kind == ActionKind::OpenWindow)).map(|entry| entry.title).collect::<Vec<_>>()
+    };
+    assert!(offers(&app).is_empty());
+    assert!(windows(&app.send(Event::Key("new-window".to_owned()))).is_empty());
+    with_windows(&mut app);
+    let titles = offers(&app);
+    assert!(titles.contains(&"Today".to_owned()) && titles.contains(&"Work".to_owned()), "{titles:?}");
+    assert!(!titles.contains(&"Projects".to_owned()), "a heading is no place");
+    let entry = app.view().sidebar.into_iter().find(|entry| entry.title == "Work").unwrap();
+    let offered = entry.offered.iter().find(|o| o.kind == ActionKind::OpenWindow).unwrap().clone();
+    let asked = app.send(Event::ActOn(ActingOn::Held(lumenna_app::Side::Sidebar, entry.key), offered));
+    let [shows] = windows(&asked).try_into().expect("one window");
+    app.send_on(1, Event::Window(shows));
+    assert_eq!(app.view_on(1).title, "Work");
+}
+
+#[test]
+fn a_window_kept_on_a_place_gone_since_opens_on_today() {
+    let mut app = App::new();
+    with_windows(&mut app);
+    let gone = lumenna_core::id::ProjectId::new();
+    app.send_on(1, Event::Window(format!("project:{gone}\nrow x")));
+    assert_eq!(app.view_on(1).place, Some(Place::Today));
 }

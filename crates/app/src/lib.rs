@@ -59,6 +59,7 @@ pub mod speech;
 pub mod typing;
 mod view;
 pub mod weeks;
+pub mod windows;
 pub mod words;
 
 
@@ -118,6 +119,7 @@ mod effects {
     use crux_core::macros::effect;
     use crux_core::render::RenderOperation;
 
+    use crate::windows::NewWindow;
     use crate::{Announce, Background, HostRequest, NetworkRequest, Notice, Opening, SaveFile, Watch};
 
     /// What the app asks for.
@@ -142,6 +144,8 @@ mod effects {
         Background(Background),
         /// Open something outside Lumenna: a link, a place in the maps.
         Open(Opening),
+        /// Open a window beside this one.
+        Window(NewWindow),
     }
 }
 
@@ -165,6 +169,10 @@ impl Effect {
             Effect::Open(mut request) => {
                 request.operation.screen = screen;
                 Effect::Open(request)
+            }
+            Effect::Window(mut request) => {
+                request.operation.screen = screen;
+                Effect::Window(request)
             }
             effect => effect,
         }
@@ -203,6 +211,8 @@ pub enum Event {
     Start,
     /// Go to a place.
     Open(Place),
+    /// What a window was opened to show (`windows`), its first event; a place's own text is one too.
+    Window(String),
     /// Show Home (`ViewModel::home`): the places, then what can be done from anywhere, the
     /// sidebar's row in hand. Only a shell that shows a Home sends it (a braille device); opening
     /// a place leaves it. The same as `Key("home")`.
@@ -835,6 +845,7 @@ impl Lumenna {
                     self.day_move(step, model)
                 }
                 "go-to-day" => self.day_move(DayMove::Ask, model),
+                "new-window" if model.abilities.windows => windows::ask(model.as_window()),
                 "print" => self.print(model),
                 go => {
                     if let Some((_, period)) = weeks::SHOWS.iter().find(|(id, _)| *id == go) {
@@ -1010,6 +1021,7 @@ impl Lumenna {
                 model.open = None;
                 self.open_place(place, model)
             }
+            Event::Window(shows) => model.show_window(&shows),
             Event::Launch(id) => self.launch(&id, model),
             Event::OpenFile { name, bytes } => {
                 model.open = None;

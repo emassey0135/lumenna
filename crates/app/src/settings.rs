@@ -166,11 +166,14 @@ pub struct Abilities {
     /// port of its own on a computer, to the app on a phone or tablet (`Opening::back`). Any other device is
     /// handed an account by one that can.
     pub browser: ComesBack,
+    /// Whether it can open another window beside the one shown (`Turn::windows`): the Mac, Windows and GTK, and an
+    /// iPad or Android where there is room for two, which says so again as that changes.
+    pub windows: bool,
 }
 
 impl Default for Abilities {
     fn default() -> Self {
-        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false, prints: false, browser: ComesBack::Nowhere }
+        Self { files: true, backup_folder: true, own_about: true, links: false, maps: Maps::Web, claude_desktop: false, calendars: false, contacts: false, reminders: false, draws: false, prints: false, browser: ComesBack::Nowhere, windows: false }
     }
 }
 

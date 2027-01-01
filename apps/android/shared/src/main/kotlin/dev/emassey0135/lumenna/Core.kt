@@ -87,7 +87,7 @@ class Core private constructor(
     var isInFront = false
         private set
 
-    /** The place its window was opened to show, by its text (`routeId`), where it was opened for one. */
+    /** What its window was opened to show, by its text (`Turn::windows`), where it was opened for something. */
     var opensOn: String? = null
         private set
 
@@ -96,10 +96,10 @@ class Core private constructor(
 
     /**
      * What a window that opens draws, on the main thread: the app's first screen while no window has it, else a
-     * screen of its own. [place] is the place it was opened to show, and [again] the screen it had
+     * screen of its own. [shows] is what it was opened to show, and [again] the screen it had
      * ([Core.window]) where Android made it again: the same one, with whatever was open there.
      */
-    fun window(place: String? = null, again: String? = null): Core {
+    fun window(shows: String? = null, again: String? = null): Core {
         beside.firstOrNull { it.window == again }?.let { return it }
         if (firstKept && again == window) {
             firstKept = false
@@ -107,13 +107,16 @@ class Core private constructor(
         }
         if (!firstOpen) {
             firstOpen = true
-            opensOn = place
+            opensOn = shows
             // Another window's question or line may still be open there, which are not this one's.
-            if (appOpened) app.startOver()
+            if (appOpened) {
+                app.startOver()
+                shows?.let(app::show)
+            }
             return this
         }
         return Core(directory, platform, apps, hooks, this).also {
-            it.opensOn = place
+            it.opensOn = shows
             beside += it
         }
     }

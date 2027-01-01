@@ -40,8 +40,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     var cameToFront: ((MainWindowController) -> Void)?
     var closed: ((MainWindowController) -> Void)?
 
-    /// Over `core`'s screen, on `place`.
-    init(core: Core, place: LumennaApp.Place = .today) {
+    /// Over `core`'s screen, on what that shows; the first's, on today.
+    init(core: Core) {
         self.core = core
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700),
@@ -99,7 +99,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             DispatchQueue.main.async { self?.focusMoved() }
         }
         // The window opens on the day, as it always has: the app's own first place is Tasks.
-        if first { core.app.send(.open(place)) }
+        if first { core.app.send(.open(.today)) }
         follow()
     }
 

@@ -16,7 +16,6 @@ use lumenna_app::ViewModel;
 use lumenna_app::lines::Lines;
 use lumenna_ffi::ShellEvent;
 use lumenna_records::LumennaError;
-use lumenna_records::places::Place;
 use lumenna_records::{Completions, Syntax};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
@@ -126,9 +125,9 @@ impl Screen {
     }
 }
 
-/// Opens a window beside the others, on `place`.
-pub fn open_beside(app: &App, place: Place) {
+/// Opens a window beside the others, on what the app said it `shows` (`Turn::windows`).
+pub fn open_beside(app: &App, shows: String) {
     let screen = app.crux.another();
     let parts = app.shared();
-    std::thread::spawn(move || super::app::run_beside(screen, parts, place));
+    std::thread::spawn(move || super::app::run_beside(screen, parts, shows));
 }

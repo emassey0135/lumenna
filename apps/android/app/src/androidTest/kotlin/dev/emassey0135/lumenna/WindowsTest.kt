@@ -15,24 +15,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import dev.emassey0135.lumenna.app.DayMove
 import dev.emassey0135.lumenna.app.Place
+import dev.emassey0135.lumenna.app.Route
 import dev.emassey0135.lumenna.app.ShellEvent
+import dev.emassey0135.lumenna.app.routeId
 import java.io.File
 import java.util.UUID
 import org.junit.After
@@ -107,14 +113,15 @@ class WindowsTest {
 
     /** Opens the window last asked for, as Android would. */
     private fun openAsked(): Core {
-        rule.runOnIdle { second = first.window(Windows.place(asked.last())) }
+        rule.waitUntil(5_000) { asked.isNotEmpty() }
+        rule.runOnIdle { second = first.window(Windows.shows(asked.last())) }
         rule.waitForIdle()
         return second!!
     }
 
     @Test
     fun aPlaceOpensInAWindowOfItsOwnAndEachGoesItsOwnWay() {
-        rule.onNode(titled("Garden")).performCustomAccessibilityActionWithLabel(appWords.openInNewWindow)
+        rule.onNode(titled("Garden")).performCustomAccessibilityActionWithLabel("Open in new window")
         val beside = openAsked()
         rule.waitUntil(5_000) { shown("second", "Weed the beds") }
         assertEquals("Garden", (beside.app.view.value!!.place as Place.Project).name)
@@ -129,6 +136,38 @@ class WindowsTest {
         rule.waitUntil(5_000) { rule.onAllNodes(said and hasAnyAncestor(hasTestTag("second"))).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(0, rule.onAllNodes(said and hasAnyAncestor(hasTestTag("first"))).fetchSemanticsNodes().size)
         assertFalse(first.app.view.value!!.asking == null)
+    }
+
+    @Test
+    fun aNewWindowKeepsTheTaskInHandWithItsDetailsBesideIt() {
+        rule.runOnIdle {
+            first.device.addTask("Mow the lawn #Garden")
+            first.changed()
+        }
+        rule.waitForIdle()
+        rule.onNode(titled("Garden")).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(5_000) { shown("first", "Mow the lawn") }
+        val mow = first.app.view.value!!.list!!.items.first { it.row.title == "Mow the lawn" }.key
+        rule.runOnIdle {
+            first.app.send(ShellEvent.Focus(mow))
+            first.app.send(ShellEvent.Key("new-window"))
+        }
+        val beside = openAsked()
+        rule.waitUntil(5_000) { shown("second", "Mow the lawn") }
+        assertEquals(mow, beside.app.view.value!!.focus)
+        val title = hasSetTextAction() and hasText("Mow the lawn") and hasAnyAncestor(hasTestTag("second"))
+        rule.waitUntil(5_000) { rule.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aNewWindowOnAnotherDayStaysOnIt() {
+        rule.runOnIdle { first.app.send(ShellEvent.Day(DayMove.NEXT)) }
+        rule.waitForIdle()
+        val day = first.app.view.value!!.day!!.date
+        rule.runOnIdle { first.app.send(ShellEvent.Key("new-window")) }
+        val beside = openAsked()
+        rule.waitForIdle()
+        assertEquals(day, beside.app.view.value!!.day!!.date)
     }
 
     @Test
@@ -178,7 +217,7 @@ class WindowActivitiesTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context: Context = instrumentation.targetContext
         val opens = { place: Place, but: MainActivity? ->
-            context.startActivity(Windows.intent(context, place))
+            context.startActivity(Windows.intent(context, routeId(Route.Place(place))))
             var opened: MainActivity? = null
             val until = System.currentTimeMillis() + 20_000
             while (opened == null && System.currentTimeMillis() < until) {

@@ -218,6 +218,9 @@ pub enum ActionKind {
     TurnOff,
     /// Choose a hook, to try, change or delete it.
     ManageHooks,
+    /// Open a place, or a day, in a window of its own beside this one: the app's, offered only where a
+    /// shell can open another.
+    OpenWindow,
 }
 
 /// What an action is done to: with [`ActionKind`], what runs.
@@ -260,6 +263,8 @@ pub enum Subject {
     Calendar,
     /// A hook of this device's, by its identifier here.
     Hook,
+    /// A place, as a window is opened on it.
+    Place,
 }
 
 /// An action as a view offers it, in short: what it is called and does, and what it asks in

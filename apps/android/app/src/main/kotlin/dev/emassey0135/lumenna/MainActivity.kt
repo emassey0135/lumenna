@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
      * What this window draws: the app's first screen, or one of its own where another window has that
      * (`Windows`), by which every screen here is told apart from the other's.
      */
-    internal val core by lazy { (application as LumennaApplication).core.map { it.window(Windows.place(intent), again) } }
+    internal val core by lazy { (application as LumennaApplication).core.map { it.window(Windows.shows(intent), again) } }
 
     /** The screen this window had when Android closed it to make it again, by which it has the same one. */
     private var again: String? = null

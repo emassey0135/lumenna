@@ -202,8 +202,8 @@ impl Inner {
                 Shell::Notify(notice) => turn.notices.push(notice.clone()),
                 Shell::Open(opening) => turn.opening.push(opening.clone()),
                 // Never asked here: a browser keeps nothing running once its tab is closed, so the
-                // web offers no background setting.
-                Shell::Background(_) | Shell::Render => {}
+                // web offers no background setting, and one tab has the store, so no other window.
+                Shell::Background(_) | Shell::Window(_) | Shell::Render => {}
             }
         }
         let listener = self.listener.borrow().clone();

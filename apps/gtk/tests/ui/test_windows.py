@@ -44,9 +44,6 @@ class WindowsTest(Places):
 
     def test_what_a_window_does_is_said_there_and_shown_in_every_other(self):
         self.open_on_work()
-        self.session.press("F6")
-        if "Write the report" not in self.session.focus():
-            self.session.press("F6")
         self.assertIn("Write the report", self.session.focus())
         self.session.press("space", wait=1)
         said = self.session.said()
@@ -83,6 +80,29 @@ class WindowsTest(Places):
         # And one opened after it works as the first did.
         self.session.press("Control+Shift+w")
         self.wait_for_windows(2)
+
+    def test_a_new_window_keeps_the_task_in_hand_with_its_details(self):
+        self.session.lum("task", "add", "Ring the plumber #Work")
+        self.go_to("Work")
+        pump(1)
+        self.session.press("F6")
+        self.session.press("Down")
+        row = self.session.focus()
+        self.assertIn("Ring the plumber", row)
+        self.session.press("Control+Shift+w")
+        self.wait_for_windows(2)
+        pump(1)
+        self.assertEqual(self.session.focus(), row)
+        self.session.press("F6")
+        self.assertIn("Title", self.session.focus())
+
+    def test_another_day_opens_in_a_window_of_its_own(self):
+        self.session.press("Control+Page_Down", wait=1)
+        self.session.press("Control+Shift+w")
+        self.wait_for_windows(2)
+        first, second = self.windows()
+        self.assertEqual(first, second)
+        self.assertIn("Tomorrow", first)
 
     def close_from_outside(self, number):
         """Closes the app's window `number` though another window has focus, as a desktop's overview does:

@@ -817,6 +817,22 @@ final class LumennaMacUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [second], timeout: 5), .completed, app.debugDescription)
     }
 
+    func testANewWindowKeepsTheTaskInHandWithItsDetails() {
+        place("Tasks")
+        addTask("buy milk")
+        addTask("call Sam")
+        let row = window(showing: "Tasks").outlines["Tasks"].staticTexts["buy milk"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.click()
+        let title = NSPredicate(format: "elementType == %d AND value == %@", XCUIElement.ElementType.textField.rawValue, "buy milk")
+        XCTAssertTrue(windows.descendants(matching: .textField).matching(title).firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+        app.typeKey("n", modifierFlags: [.command, .option])
+        let both = expectation(for: NSPredicate { [windows] _, _ in
+            windows.count == 2 && windows.descendants(matching: .textField).matching(title).count == 2
+        }, evaluatedWith: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [both], timeout: 10), .completed, app.debugDescription)
+    }
+
     func testALabelIsMadeColouredAndMergedIntoAnother() throws {
         menu(sidebarRow("Labels"), "New Label…")
         answer("calls", with: "Add")

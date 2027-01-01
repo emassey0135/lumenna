@@ -216,6 +216,9 @@ fn taken(app: &Rc<App>, turn: lumenna_ffi::Turn) {
     for opening in turn.opening {
         spawn(open_outside(opening));
     }
+    for shows in turn.windows {
+        crate::windows::open(app, shows);
+    }
     for said in &turn.said {
         if (*said == folded_said(true) || *said == folded_said(false)) && QUIET_FOLD.replace(false) {
             continue;
@@ -411,16 +414,19 @@ impl App {
         app
     }
 
-    /// A window beside `from`, drawing a screen of its own on `place`.
-    pub fn beside(from: &Self, place: &Place) -> Rc<Self> {
-        Self::build(&from.application, from.model.beside(place), from.clock.clone(), Rc::clone(&from.autostart))
+    /// A window beside `from`, drawing a screen of its own on what it `shows`.
+    pub fn beside(from: &Self, shows: String) -> Rc<Self> {
+        Self::build(&from.application, from.model.beside(shows), from.clock.clone(), Rc::clone(&from.autostart))
     }
 
-    /// Shows a window opened beside the first on the `place` its screen was opened on.
-    pub fn open_on(self: &Rc<Self>, place: Place) {
-        self.set_content(place);
+    /// Shows a window opened beside the first on the place its screen was opened on, focus in its list: left
+    /// to GTK it is in the sidebar, whose place would then be in hand, not the row the window was opened with.
+    pub fn open_beside(self: &Rc<Self>) {
+        let place = self.model.view().place.clone();
+        self.set_content(place.unwrap_or(Place::Today));
         self.draw();
         self.window.present();
+        self.focus_content();
     }
 
     /// Shows the window on Today — unless started in the background, at sign-in — and
@@ -858,7 +864,6 @@ impl App {
                     first.show_window();
                 }
             }
-            "new-window" => crate::windows::open(self, self.content_place().unwrap_or(Place::Today)),
             "new-task" => self.quick_add(false),
             "settings" => crate::settings::show(self, "general"),
             "devices" | "export-import" => crate::settings::show(self, lumenna_app::keys::settings_page_of(id).unwrap_or("general")),

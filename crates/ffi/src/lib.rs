@@ -131,6 +131,9 @@ pub struct Turn {
     pub background: Option<bool>,
     /// What to open outside Lumenna, as the person asked: a meeting's link, a place in the maps.
     pub opening: Vec<Opening>,
+    /// Windows to open beside the one that asked, each over a new screen whose first event this is
+    /// (`ShellEvent::Window`). Only a shell that opens them is given any (`Abilities::windows`).
+    pub windows: Vec<String>,
     /// Counted, from one: each turn draws over the one before.
     pub seq: u32,
 }
@@ -510,6 +513,13 @@ pub fn route_id(route: Route) -> String {
     route.id()
 }
 
+/// Whether a window opened to show `shows` (`Turn::windows`) keeps a row in hand, whose details a shell
+/// that shows them only once they are opened opens too, where it is a task's (`ViewModel::details`).
+#[export]
+pub fn window_keeps_row(shows: String) -> bool {
+    lumenna_app::windows::keeps_row(&shows)
+}
+
 /// The complications a watch offers of the glance (`lumenna_records::glance::watch_complications`):
 /// Now, whose line is `GlanceEntry::headline`, and Timer, whose line is `glance_timer_line`.
 #[export]
@@ -598,6 +608,7 @@ struct Left {
     /// What of `heard` was a refusal.
     refusals: Vec<String>,
     opening: Vec<Opening>,
+    windows: Vec<String>,
 }
 
 /// Hands the shell a turn for whatever the app has left, until the app is gone: one per screen
@@ -642,6 +653,7 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, s
                 }
                 Effect::Background(request) => left.entry(request.operation.screen).or_default().background = Some(request.operation.on),
                 Effect::Open(request) => left.entry(request.operation.screen).or_default().opening.push(request.operation),
+                Effect::Window(request) => left.entry(request.operation.screen).or_default().windows.push(request.operation.shows),
                 Effect::Watch(_) | Effect::Host(_) | Effect::Network(_) => {}
             }
         }
@@ -654,7 +666,7 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, s
         }
         // What a window that has closed meanwhile had asked for goes nowhere, as its answers do.
         left.retain(|screen, left| views.contains_key(screen) || !left.notices.is_empty());
-        for (screen, Left { heard, files, notices, background, refusals, opening }) in left {
+        for (screen, Left { heard, files, notices, background, refusals, opening, windows }) in left {
             let view = views.remove(&screen).unwrap_or_default();
             // "<day>. <summary>", for a day newly shown.
             let said = heard
@@ -668,7 +680,7 @@ fn deliver(outbox: &mpsc::Receiver<Vec<Effect>>, stack: &Weak<Stack<Network>>, s
             let lines = lines(&view, clock);
             let described = lumenna_app::screen::screen_view(drawn.get(&screen), &view, &lines, &refusals);
             drawn.insert(screen, view.clone());
-            shell.turn(Turn { screen, lines, described, view, said, files, notices, background, opening, seq });
+            shell.turn(Turn { screen, lines, described, view, said, files, notices, background, opening, windows, seq });
         }
         // Handed on: the shell counts it from here until it is drawn.
         unsent.fetch_sub(batches, Ordering::SeqCst);

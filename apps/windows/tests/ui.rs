@@ -3355,6 +3355,34 @@ fn a_place_opened_in_a_window_of_its_own_goes_on_by_itself_while_a_dialog_is_ope
 
 #[test]
 #[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
+fn a_new_window_keeps_the_day_and_the_row_in_hand() {
+    let mut app = App::launch(|lumenna| {
+        add(lumenna, "Weed the beds");
+        add(lumenna, "Water the roses");
+    });
+    app.post(&[GO_TASKS, "end"]);
+    let row = app.focus();
+    assert!(row.contains("Water the roses"), "{row}");
+    app.post(&["cmd:116"]);
+    let first = app.window;
+    app.window = beside(&app);
+    assert_eq!(app.focus(), row);
+    app.post(&["f6"]);
+    assert!(app.focus().starts_with("Edit 'Title:'"), "{}", app.focus());
+    app.post(&["cmd:107"]);
+    app.window = first;
+    app.automation.activate(first);
+    app.post(&[NEXT_DAY]);
+    let title = |app: &App| app.automation.dump(app.window, 1).first().cloned().unwrap_or_default();
+    let day = automation::wait(Duration::from_secs(5), || Some(title(&app)).filter(|title| title.contains("Tomorrow"))).expect("the next day is shown");
+    app.post(&["cmd:116"]);
+    app.window = beside(&app);
+    let same = automation::wait(Duration::from_secs(5), || (title(&app) == day).then_some(()));
+    assert!(same.is_some(), "{} is not {day}", title(&app));
+}
+
+#[test]
+#[ignore = "opens a window: cargo test -p lumenna-windows --test ui -- --ignored"]
 fn a_new_window_closes_for_good_and_exit_in_one_ends_lumenna() {
     let mut app = App::launch(|_| {});
     app.post(&["cmd:116"]);

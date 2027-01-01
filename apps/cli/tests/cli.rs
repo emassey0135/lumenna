@@ -1723,6 +1723,8 @@ fn commands_for(kind: lumenna_host::ActionKind) -> &'static [&'static [&'static 
         K::TimeZone => &[&["task", "zone", "{essay}", "Asia/Tokyo"], &["block", "zone", "{now}", "Europe/London"]],
         // Folding is a view's, and stores nothing: a listing shows every row.
         K::Expand | K::Collapse => &[],
+        // A window is an app's.
+        K::OpenWindow => &[],
         // A day of Upcoming, or a block on its day: the day shown.
         K::ShowDay => &[&["plan", "tomorrow"], &["upcoming"]],
     }

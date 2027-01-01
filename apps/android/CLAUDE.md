@@ -24,8 +24,8 @@ BoltFFI's Kotlin bindings. Its README gives the toolchain. Three modules: `app` 
   native middleware (`lumenna_bridge::network`, the `network` feature), syncing only while the
   app is in front (`App::in_front`), which is the platform's to say. Turns reach the Kotlin
   `Shell` from one thread of the app's, in order, what arrived together as one.
-- **A second window is another `MainActivity`** (`Windows.kt`; New window and a place's Open in new window, where there is room
-  for two), in a task of its own, drawing the `Core` that `Core.window()` gives it: one over the same store and
+- **A second window is another `MainActivity`** (`Windows.kt`, on what the app said it shows, `AppModel.windows`; offered where there is room
+  for two, which the app is told as it changes, `roomForWindows`), in a task of its own, drawing the `Core` that `Core.window()` gives it: one over the same store and
   app with a screen, announcements and a held announcement of its own. So a composable asks the `core` it was
   given; the application's is what runs without the screens. The activity is of the standard launch mode, or
   Android would only tell the window in front it was asked for: whatever opens the app as it is asks for

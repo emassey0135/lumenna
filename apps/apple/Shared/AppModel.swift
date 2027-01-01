@@ -78,7 +78,7 @@ final class AppModel {
         // an About of its own, so About is a settings page. The Mac does all of
         // it, and has its About box. Each opens a block's place in Apple's Maps.
         #if os(watchOS)
-        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true, prints: false, browser: .nowhere)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: false, backupFolder: false, ownAbout: false, links: false, maps: .apple, claudeDesktop: false, calendars: false, contacts: false, reminders: false, draws: true, prints: false, browser: .nowhere, windows: false)))
         #elseif os(macOS)
         // The direct download carries `lum`, which Claude Desktop runs; the App Store edition has none.
         #if APP_STORE
@@ -86,9 +86,10 @@ final class AppModel {
         #else
         let claudeDesktop = true
         #endif
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toAPort)))
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: true, links: true, maps: .apple, claudeDesktop: claudeDesktop, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toAPort, windows: true)))
         #else
-        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toAnAppleApp)))
+        let windows = MainActor.assumeIsolated { UIApplication.shared.supportsMultipleScenes }
+        app.send(event: .abilities(LumennaApp.Abilities(files: true, backupFolder: true, ownAbout: false, links: true, maps: .apple, claudeDesktop: false, calendars: true, contacts: true, reminders: true, draws: true, prints: true, browser: .toAnAppleApp, windows: windows)))
         #endif
         #if os(macOS)
         if ProcessInfo.processInfo.environment["LUMENNA_NO_SYNC"] != nil {
@@ -125,21 +126,28 @@ final class AppModel {
         }
     }
 
-    /// Another screen of `first`'s app, for a window of its own, on `place`: its place, row in hand,
+    /// Another screen of `first`'s app, for a window of its own, on what it `shows` (`Turn.windows`): its place, row in hand,
     /// filter, question and forms are its own, while the store, the clock and syncing are the device's.
-    private init(beside first: AppModel, on place: LumennaApp.Place) {
+    private init(beside first: AppModel, showing shows: String) {
         device = first.device
         app = first.app
         relay = first.relay
         screen = relay.next()
         // A screen opens with the first event on it.
-        app.sendOn(screen: screen, event: .open(place))
+        app.sendOn(screen: screen, event: .window(shows))
         view = app.viewOn(screen: screen)
         lines = app.linesOn(screen: screen)
         relay.draw(self)
     }
 
-    func another(on place: LumennaApp.Place) -> AppModel { AppModel(beside: self, on: place) }
+    func another(showing shows: String) -> AppModel { AppModel(beside: self, showing: shows) }
+
+    /// The first screen, for a window opened to show `shows` or brought back to it.
+    func show(window shows: String) {
+        send(.window(shows))
+        view = app.viewOn(screen: screen)
+        lines = app.linesOn(screen: screen)
+    }
 
     /// The window drawing it is gone, and so is its screen, with whatever was open there. The first is kept:
     /// its window only hides.
@@ -159,9 +167,6 @@ final class AppModel {
 
     /// Whether its window has gone: an event sent after that would open its screen again.
     private var closed = false
-
-    /// The screen a text `routeId` gave names, if what it shows is still there.
-    func reopened(_ route: String) -> LumennaApp.Route? { app.reopened(routes: [route]).first }
 
     /// Sends what the person did.
     func send(_ event: LumennaApp.ShellEvent) {
@@ -274,6 +279,13 @@ final class AppModel {
         #if !os(watchOS)
         for file in files { MainActor.assumeIsolated { FileOut.take(file, from: self) } }
         #endif
+        for shows in turn.windows {
+            #if os(macOS)
+            MainActor.assumeIsolated { AppDelegate.shared?.openWindow(showing: shows) }
+            #elseif os(iOS)
+            MainActor.assumeIsolated { WindowPlace.open(shows, from: scene) }
+            #endif
+        }
         #if os(macOS)
         // What the person chose for opening at login: the system's to do, and the app told how
         // it went, which it says.

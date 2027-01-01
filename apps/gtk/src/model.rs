@@ -18,7 +18,6 @@ use lumenna_ffi::{App, Device, Shell, ShellEvent, Turn};
 use lumenna_records::LumennaError;
 use lumenna_records::calendar_accounts::ComesBack;
 use lumenna_records::maps::Maps;
-use lumenna_records::places::Place;
 
 /// One screen of the app over this device's store, and what it last left to draw there.
 pub struct Model {
@@ -51,7 +50,7 @@ impl Model {
         // A block's place opens in GNOME Maps, else in the browser.
         let kept = crate::device_data::DeviceData::new();
         let (calendars, contacts) = kept.as_ref().map_or((false, false), |kept| (kept.has_calendars(), kept.has_contacts()));
-        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars, contacts, draws: true, prints: true, browser: ComesBack::ToAPort, ..Abilities::default() }));
+        app.send(ShellEvent::Abilities(Abilities { maps: Maps::Gnome, links: true, calendars, contacts, draws: true, prints: true, browser: ComesBack::ToAPort, windows: true, ..Abilities::default() }));
         if let Some(kept) = kept {
             kept.follow(&device);
             device.read_apps_with(Arc::new(kept));
@@ -62,8 +61,8 @@ impl Model {
         Ok(Self { device, app: Rc::new(app), screen: 0, closed: Cell::new(false), view: RefCell::new(view), lines: RefCell::new(lines), seq: Cell::new(0) })
     }
 
-    /// Another screen of the same app, for a window beside this one, on `place`.
-    pub fn beside(&self, place: &Place) -> Self {
+    /// Another screen of the same app, for a window beside this one, on what it `shows` (`Turn::windows`).
+    pub fn beside(&self, shows: String) -> Self {
         thread_local! {
             /// The screens made so far: a number is never used again, so a turn still on its way for a
             /// window that closed is drawn by none.
@@ -72,7 +71,7 @@ impl Model {
         let screen = MADE.get() + 1;
         MADE.set(screen);
         // A screen opens with the first event on it.
-        self.app.send_on(screen, ShellEvent::Open(place.clone()));
+        self.app.send_on(screen, ShellEvent::Window(shows));
         let (view, lines) = (self.app.view_on(screen), self.app.lines_on(screen));
         Self { device: Arc::clone(&self.device), app: Rc::clone(&self.app), screen, closed: Cell::new(false), view: RefCell::new(view), lines: RefCell::new(lines), seq: Cell::new(0) }
     }

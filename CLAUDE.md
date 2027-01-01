@@ -238,7 +238,7 @@ crosses the FFI.
   lists is the core's too**: `SettingsView::pages` holds only those with something on them here
   (a page's `keys` are the settings this device lists; General goes where the shell keeps nothing
   running and has its own clock), so a shell lists them all and filters none. What a shell can
-  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws, prints, browser }`; one
+  do is said once as it starts (`Event::Abilities`, `Abilities { files, backup_folder, own_about, links, maps, claude_desktop, calendars, contacts, reminders, draws, prints, browser, windows }`; one
   that never says keeps files, a folder of backups and an About, and opens maps on the web, and can do none of the rest): one that saves and picks no files (a watch) lists no exports,
   imports or restores (of Export and Import only What Was Deleted, to erase), one with no folder of backups (a browser) none of the backup schedule and
   folder settings, and only one that ships a `lum` (the Mac's direct download, Windows) Add to
@@ -508,8 +508,12 @@ directly (8805659 is the last commit before the move). How the app works inside 
 - **A window is a screen of the app's** (`Event::On(screen, event)`, `App::send_on`, `view_on`,
   `close_screen`), with a place, row in hand, folding, filter, question and forms of its own; the store,
   the clock, the settings, reminders and syncing are every screen's. Screen 0 is the first window's, and
-  is there as long as the app runs: closed, it is kept with nothing open on it, for the window that has it next. New Window (`new-window`, on the place shown) and a sidebar place's
-  Open in New Window (`ShellWords::open_in_new_window`) are the Mac's, Windows', GTK's, the iPad's and
+  is there as long as the app runs: closed, it is kept with nothing open on it, for the window that has it next. **Which window to open is the app's** (`crates/app/src/windows.rs`): New Window (`new-window`), on
+  what this one shows, its day, its filter and its row in hand with it, so a task's details are beside its list there
+  too; and Open in New Window (`ActionKind::OpenWindow`), which a sidebar place, a project listed and a day, a week or
+  a month offer where the shell has windows (`Abilities::windows`). Either answers with text (`Turn::windows`), which a
+  shell opens a window with and hands back as its first event (`Event::Window`), reading nothing in it: one that shows
+  details only once they are opened asks `window_keeps_row`. Windows are the Mac's, Windows', GTK's, the iPad's and
   Android's where there is room for two; the iPhone, the watches, the braille devices and the web (one tab
   owns the store) have one, and Emacs a screen per buffer. **A screen opens with the first of the person's events
   on it, so nothing is sent once it is closed**: a view going sends its last as it goes, and would open it again

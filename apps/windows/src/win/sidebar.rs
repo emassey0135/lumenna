@@ -23,7 +23,7 @@ use super::app::App;
 use super::controls::{self, rect};
 use super::tree::{Item, Tree};
 use super::view::Metrics;
-use super::{actions, menu, screens};
+use super::actions;
 use lumenna_records::places::{Place, SidebarEntry, SidebarGroup, SidebarKind};
 
 const TREE: u16 = 200;
@@ -199,28 +199,14 @@ impl Sidebar {
         let index = point.and_then(|p| self.tree.index_at(p)).or_else(|| self.tree.selected());
         let Some(index) = index else { return true };
         let Some(entry) = self.entries.borrow().get(index).cloned() else { return true };
-        let mut items = actions::menu(&entry.offered);
-        // A place opens in a window of its own besides.
-        let place = if let SidebarKind::Place(place) = &entry.kind { Some(place.clone()) } else { None };
-        if place.is_some() {
-            if !items.is_empty() {
-                items.push((0, String::new()));
-            }
-            items.push((menu::NEW_WINDOW, super::words().open_in_new_window.clone()));
-        }
+        let items = actions::menu(&entry.offered);
         if items.is_empty() {
             return true;
         }
         let items: Vec<(u16, &str)> = items.iter().map(|(id, text)| (*id, text.as_str())).collect();
         let at = point.unwrap_or_else(|| self.tree.menu_point(index));
-        match (app.popup(&items, at), place) {
-            (Some(menu::NEW_WINDOW), Some(place)) => screens::open_beside(app, place),
-            (Some(command), _) => {
-                if let Some(action) = actions::chosen(&entry.offered, command) {
-                    self.act(app, &entry, action);
-                }
-            }
-            (None, _) => {}
+        if let Some(action) = app.popup(&items, at).and_then(|command| actions::chosen(&entry.offered, command)) {
+            self.act(app, &entry, action);
         }
         true
     }

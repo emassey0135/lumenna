@@ -80,14 +80,18 @@ class AppModel(
      * to hand over is what it finds ([Core.apps]). Every Android device keeps backups on a schedule, and opens a place in the maps the
      * person chose (`geo:`). One that [prints] gives a page to Android's own printing, and any other is
      * given it as a file to keep; one that [draws] shows a day beside its list, which no braille device does.
-     * Where the page a calendar service is signed in to on comes back to is [browser].
+     * Where the page a calendar service is signed in to on comes back to is [browser]. One that can open
+     * another window beside this one has [windows], told again as the room for one comes and goes.
      */
-    fun able(files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false, draws: Boolean = false, browser: ComesBack = ComesBack.NOWHERE) =
+    fun able(
+        files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false, draws: Boolean = false, browser: ComesBack = ComesBack.NOWHERE,
+        windows: Boolean = false,
+    ) =
         send(
             ShellEvent.Abilities(
                 Abilities(
                     files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
-                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = browser,
+                    calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = browser, windows = windows,
                 ),
             ),
         )
@@ -114,6 +118,11 @@ class AppModel(
 
     /** Meetings and places the person asked to open, for the activity in front (`Outside`), each once. */
     val openings: Flow<dev.emassey0135.lumenna.app.Opening> = asked.receiveAsFlow()
+
+    private val windowed = Channel<String>(Channel.UNLIMITED)
+
+    /** What each window the person asked for shows (`Turn::windows`), for the activity to open, each once. */
+    val windows: Flow<String> = windowed.receiveAsFlow()
 
     /** What to draw: the view model as the app last left it. */
     val view: StateFlow<ViewModel?> = shown.asStateFlow()
@@ -286,6 +295,7 @@ class AppModel(
         }
         turn.files.forEach { saving.trySend(it) }
         turn.opening.forEach { asked.trySend(it) }
+        turn.windows.forEach { windowed.trySend(it) }
         turn.said.forEach(core::report)
         described?.invoke(turn.described)
         drawn.value += 1
@@ -310,17 +320,24 @@ class AppModel(
             }
         })
         // A screen opens with the first event on it, over the store as the others have it.
-        if (beside != null) send(ShellEvent.Open(core.opensOn?.let(::placeOf) ?: dev.emassey0135.lumenna.app.Place.Today))
+        if (beside == null) begin()
+        val shows = core.opensOn ?: Launching.TODAY.takeIf { beside != null }
+        if (shows != null) {
+            show(shows)
+        } else {
+            shown.value = app.viewOn(screen)
+            worded.value = app.linesOn(screen)
+        }
+    }
+
+    /** Shows what the window drawing this was opened to show (`Turn::windows`), or a place, by its text. */
+    fun show(shows: String) {
+        send(ShellEvent.Window(shows))
+        // Its place, opened as any is: the landing that comes with it needs no move.
+        app.viewOn(screen).place?.let(opening::of)
         shown.value = app.viewOn(screen)
         worded.value = app.linesOn(screen)
     }
-
-    init {
-        if (beside == null) begin()
-    }
-
-    /** The place whose text is [id], while there is one. */
-    fun placeOf(id: String): dev.emassey0135.lumenna.app.Place? = (reopened(listOf(id)).firstOrNull() as? Route.Place)?.field0
 
     /** What the app is told first, for every screen it will have. */
     private fun begin() {

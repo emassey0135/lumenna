@@ -6,7 +6,7 @@ use lumenna_records::drawing::Drawing;
 use lumenna_records::Offered;
 use jiff::ZonedDateTime;
 use lumenna_core::snapshot::Snapshot;
-use lumenna_records::places::{Place, SidebarEntry, sidebar};
+use lumenna_records::places::{Place, SidebarEntry};
 use lumenna_records::{Action, Choice, Choices, LumennaError, Query, Question, Rows, lists};
 use serde::{Deserialize, Serialize};
 
@@ -336,7 +336,7 @@ fn shown(model: &Screen) -> ViewModel {
         .flatten();
     let list = model.listing().map(|found| match found {
         Ok(rows) => {
-            let mut items = list::items(&rows, &model.folded);
+            let mut items = model.items_of(&rows);
             for item in &mut items {
                 item.row.actions.retain(|action| model.abilities.offers(action.kind));
             }
@@ -375,7 +375,7 @@ fn shown(model: &Screen) -> ViewModel {
     };
     ViewModel {
         ready: true,
-        sidebar: folded_sidebar(sidebar(&store.snapshot, &store.now), &model.sidebar_folded),
+        sidebar: model.sidebar(),
         sidebar_folded: model.sidebar_folded.iter().cloned().collect(),
         title: place.title(),
         quick_add: if model.home { String::new() } else { place.quick_add_prefix() },

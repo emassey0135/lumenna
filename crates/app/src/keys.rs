@@ -168,7 +168,7 @@ pub fn what_runs(id: &str) -> Runs {
         "new-task" | "new-block" | "new-project" | "new-label" | "new-filter" | "new-calendar" | "new-from-template" | "sync-now" | "settings" | "undo" | "redo"
         | "go-today" | "go-upcoming" | "go-weeks" | "show-week" | "show-month" | "show-quarter" | "show-year" | "go-tasks" | "go-blocks" | "go-trash" | "go-history" | "go-review" | "go-report" | "go-ahead"
         | "save-task"
-        | "previous-day" | "next-day" | "go-to-now" | "go-to-day" | "time-left" | "print" | "back-up" | "home" | "new-project-inside"
+        | "previous-day" | "next-day" | "go-to-now" | "go-to-day" | "time-left" | "print" | "back-up" | "new-window" | "home" | "new-project-inside"
         | "new-section"
         | "projects"
         | "labels"

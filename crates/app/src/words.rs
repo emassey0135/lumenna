@@ -148,8 +148,6 @@ pub struct ShellWords {
     pub paste: String,
     /// "Select All".
     pub select_all: String,
-    /// What a place's menu opens it in a window of its own with: "Open in New Window".
-    pub open_in_new_window: String,
     /// Quitting where the platform says Exit: "Exit".
     pub exit: String,
 
@@ -810,6 +808,7 @@ pub fn kind_title(kind: ActionKind) -> String {
         K::TurnOn => "Turn On",
         K::TurnOff => "Turn Off",
         K::ManageHooks => "Try, Change or Delete a Hook",
+        K::OpenWindow => "Open in New Window",
     };
     title.to_owned()
 }
@@ -830,7 +829,7 @@ pub const ACTION_KINDS: &[ActionKind] = {
         K::Emoji, K::Fields, K::OpenPlace, K::Join, K::Share, K::Duplicate, K::SaveAsTemplate, K::NewFromTemplate,
         K::ImportFrom, K::HandOver, K::Hide, K::Show, K::ShowOnly, K::Sets, K::Update, K::SignIn,
         K::FollowDevice, K::FollowBirthdays, K::ImportReminders,
-        K::Try, K::TurnOn, K::TurnOff, K::ManageHooks,
+        K::Try, K::TurnOn, K::TurnOff, K::ManageHooks, K::OpenWindow,
     ]
 };
 
@@ -1003,7 +1002,6 @@ pub fn shell_words(capitals: Capitals, device: ThisDevice) -> ShellWords {
         copy: c("Copy"),
         paste: c("Paste"),
         select_all: c("Select All"),
-        open_in_new_window: c("Open in New Window"),
         exit: c("Exit"),
 
         places: c("Places"),
