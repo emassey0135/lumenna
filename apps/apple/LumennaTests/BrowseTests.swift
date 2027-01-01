@@ -96,7 +96,8 @@ final class BrowseTests: XCTestCase {
         let calls = try XCTUnwrap(sidebar.items.firstIndex { $0.title == "calls" })
         let label = offered(sidebar, calls)
         XCTAssertEqual(label.trailing, ["Rename", "Delete"], "a label's primary actions, the core's")
-        XCTAssertEqual(label.custom, ["Merge Into", "Colour"], "the rest, as Browse offers them: alone, it moves neither up nor down")
+        let window = UIApplication.shared.supportsMultipleScenes ? ["Open in New Window"] : []
+        XCTAssertEqual(label.custom, ["Merge Into", "Colour"] + window, "the rest, as Browse offers them: alone, it moves neither up nor down")
         for (index, item) in sidebar.items.enumerated() {
             assertEachOnce(offered(sidebar, index), item.actions)
         }

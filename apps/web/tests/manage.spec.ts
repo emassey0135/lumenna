@@ -418,7 +418,7 @@ test("backups go into a folder chosen once, the oldest beyond those kept removed
   const now = await names();
   expect(now).toContain("notes.txt");
   expect(now).not.toContain("lumenna-20260110T090000.000Z.lumbak");
-  expect(now.filter((name) => name.startsWith("lumenna-2026") && !name.startsWith("lumenna-202601"))).toHaveLength(1);
+  expect(now.filter((name) => name.startsWith("lumenna-") && !name.startsWith("lumenna-202601"))).toHaveLength(1);
 });
 
 test("a block's flags follow its kind, and its settings are kept", async ({ page }) => {
