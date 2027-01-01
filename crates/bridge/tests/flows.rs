@@ -461,19 +461,43 @@ fn a_filter_typed_replaces_the_places_query_until_the_person_goes_elsewhere() {
     assert_eq!(app.view().query, "");
 }
 
+/// The app, sent `events` before the store has been read, once it has been.
+fn before_the_store(lumenna: Arc<Lumenna>, events: impl IntoIterator<Item = Event>) -> Session<StandIn> {
+    let (store, worker) = Store::new(lumenna);
+    let session = Session { stack: stack(&store, StandIn(Asked::default())), store, later: Arc::default() };
+    for event in std::iter::once(Event::Start).chain(events) {
+        session.stack.update(event, session.later());
+    }
+    std::thread::spawn(move || futures::executor::block_on(worker.run()));
+    session.settle();
+    session
+}
+
+#[test]
+fn today_and_the_weeks_opened_before_the_store_has_been_read_open_on_now_and_today_once_it_is() {
+    use lumenna_records::places::Place;
+    let today = jiff::ZonedDateTime::now().date();
+    let opened = |place: Place| {
+        let dir = tempfile::tempdir().unwrap();
+        let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
+        let early = before_the_store(Arc::clone(&lumenna), [Event::Open(place.clone())]).view().focus;
+        let (session, _) = Session::new(lumenna, StandIn(Asked::default()));
+        session.send(Event::Open(place));
+        (early, session.view().focus)
+    };
+    assert_eq!(opened(Place::Weeks), (Some(today.to_string()), Some(today.to_string())));
+    let (early, after) = opened(Place::Today);
+    assert_eq!(early, after, "on now either way");
+    assert_ne!(early.as_deref(), Some("summary"), "and not on the day's summary");
+}
+
 #[test]
 fn a_filter_typed_before_the_store_has_been_read_is_the_lists_once_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let lumenna = Lumenna::open(dir.path().join("profile").to_str().unwrap()).unwrap();
     lumenna.add_task("Buy milk").unwrap();
     lumenna.add_task("Call the bank p1").unwrap();
-    let (store, worker) = Store::new(lumenna);
-    let session = Session { stack: stack(&store, StandIn(Asked::default())), store, later: Arc::default() };
-    for event in [Event::Start, Event::Open(lumenna_records::places::Place::Tasks), Event::Filter("p1".to_owned())] {
-        session.stack.update(event, session.later());
-    }
-    std::thread::spawn(move || futures::executor::block_on(worker.run()));
-    session.settle();
+    let session = before_the_store(lumenna, [Event::Open(lumenna_records::places::Place::Tasks), Event::Filter("p1".to_owned())]);
     let list = session.view().list.unwrap();
     assert_eq!(list.items.iter().map(|item| item.row.title.as_str()).collect::<Vec<_>>(), ["Call the bank"]);
 }

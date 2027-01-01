@@ -564,7 +564,10 @@ to that day."
         (lumenna--settle)))))
 
 (defun lumenna--weeks-press (id)
-  "Run the app's command ID on what is shown here."
+  "Run the app's command ID with the row at point in hand.
+Moving point says nothing to the app, and the month or year shown is the one
+that row is in."
+  (lumenna--hold (lumenna--row-here))
   (lumenna-send (list :Key id))
   (lumenna--follow))
 

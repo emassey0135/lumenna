@@ -495,6 +495,7 @@ impl Screen {
     /// tasks.
     pub(crate) fn take(&mut self, store: Arrival) {
         let new = Arc::clone(&store.snapshot);
+        let first = self.store.is_none();
         if self.store.replace(store).is_some_and(|old| Arc::ptr_eq(&old.snapshot, &new)) {
             return;
         }
@@ -507,6 +508,10 @@ impl Screen {
                 self.follow(Place::Tasks);
                 self.left.remove(&shown);
             }
+        }
+        // A place opened before there was anything to open it on.
+        if first {
+            self.open_on_now();
         }
     }
 
@@ -549,8 +554,6 @@ impl Screen {
     pub(crate) fn go(&mut self, place: Place) {
         self.leave();
         let kept = self.left.remove(&place).unwrap_or_default();
-        let first_today = place == Place::Today && !self.day_opened;
-        let first_weeks = place == Place::Weeks && kept.focus.is_none();
         self.place = Some(place);
         self.filter = kept.filter;
         self.read = kept.read;
@@ -558,16 +561,29 @@ impl Screen {
         self.focus = kept.focus;
         self.spot = kept.spot;
         self.day = None;
-        if first_today && let Some(view) = self.day_view() {
-            self.day_opened = true;
-            if let Some(key) = day::opening(&view) {
-                self.hold(&key);
-            }
-        }
-        if first_weeks && let Some(today) = self.period_day() {
-            self.hold_day(today);
-        }
+        self.open_on_now();
         self.settle();
+    }
+
+    /// Puts in hand what a place opens on where that is a matter of when: now, the first time Today
+    /// is shown, and today in Weeks and Months. Nothing before the store has arrived, which does
+    /// this as it does ([`Self::take`]).
+    fn open_on_now(&mut self) {
+        match self.place() {
+            Place::Today if !self.day_opened && self.day.is_none() => {
+                let Some(view) = self.day_view() else { return };
+                self.day_opened = true;
+                if let Some(key) = day::opening(&view) {
+                    self.hold(&key);
+                }
+            }
+            Place::Weeks if self.focus.is_none() => {
+                if let Some(today) = self.period_day() {
+                    self.hold_day(today);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Puts `key` in hand, if it is shown.

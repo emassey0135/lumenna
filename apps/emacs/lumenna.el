@@ -248,7 +248,8 @@ One that signals an error stops no other."
 
 (defun lumenna--hook-shows (text)
   "Say TEXT, which one of this device's hooks shows, and pass it on.
-Each of `lumenna-notify-functions' is called with it, an error stopping no other."
+Each of `lumenna-notify-functions' is called with it.  One that signals an
+error stops no other."
   (funcall lumenna-announce-function text nil)
   (lumenna--tell 'lumenna-notify-functions text))
 

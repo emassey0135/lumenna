@@ -1569,6 +1569,17 @@ script refuses to install while the file `refuse' exists, as `lum' would say."
         (should (equal (plist-get lumenna--view :place) "Weeks"))
         (should (string-match-p (format "January %d" (+ 2 year)) (car (lumenna-test--lines))))))))
 
+(ert-deftest lumenna-a-month-shown-from-a-year-is-the-one-point-moved-to ()
+  (lumenna-test--with-store
+    (lumenna-weeks)
+    (lumenna-weeks-year)
+    (let ((year (nth 5 (decode-time))))
+      (dolist (month '("January" "December"))
+        (lumenna-test--goto month)
+        (lumenna-weeks-month)
+        (should (string-match-p (format "%s %d, nothing planned" month year) (car (lumenna-test--lines))))
+        (lumenna-weeks-year)))))
+
 ;;;; The drawing
 
 (defun lumenna-test--drawing ()
