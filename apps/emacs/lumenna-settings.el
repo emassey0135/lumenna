@@ -53,9 +53,10 @@ done from them, a line each, which RET does, asking first what it asks.
 
 (defun lumenna--page-rows (page)
   "What PAGE says and offers: its lines, a button each, then the captions.
-The lines are the accounts' and the hooks', since Home has About's.  Each button is a
-line of its own, its action the row's, handed back as Settings'.  A line to
-read is quiet, which a voice still reads, as the empty list's words are."
+The lines are the accounts' and the hooks', since Home has About's.  Each
+button is a line of its own, its action the row's, handed back as
+Settings'.  A line to read is quiet, which a voice still reads, as the empty
+list's words are."
   (let* ((id (plist-get page :id))
          (offered (append (plist-get page :offered) nil))
          (quiet (lambda (key text)

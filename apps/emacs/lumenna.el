@@ -233,11 +233,13 @@ And for what this device's hooks show, where no other process runs them."
                              :success-fn #'ignore :error-fn #'ignore :timeout-fn #'ignore))))
 
 (defun lumenna--happened (event)
-  "Call each of `lumenna-happened-functions' with EVENT, an error stopping no other."
+  "Call each of `lumenna-happened-functions' with EVENT.
+One that signals an error stops no other."
   (lumenna--tell 'lumenna-happened-functions event))
 
 (defun lumenna--tell (hook given)
-  "Call each function of HOOK with GIVEN, one that signals an error stopping no other."
+  "Call each function of HOOK with GIVEN.
+One that signals an error stops no other."
   (run-hook-wrapped hook
                     (lambda (function)
                       (condition-case err (funcall function given)

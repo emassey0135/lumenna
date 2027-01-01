@@ -609,7 +609,7 @@ jobs:
           go-version: stable
       - uses: mlugg/setup-zig@v2
         with:
-          version: 0.14.1
+          version: 0.17.1
       - name: breadpkg, cargo-bread and cargo-zigbuild
         run: |
           git clone --depth 1 https://git.librebraille.org/LibreBraille/breadpkg.git "$RUNNER_TEMP/breadpkg"
