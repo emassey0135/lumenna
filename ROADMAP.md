@@ -189,7 +189,7 @@ two-way sync to a calendar they chose.
 ## 5. Servers
 
 All of it but the enclave peer, a confidential VM, is made to run on one small server (the site and
-the web client on Cloudflare Pages, free), and whoever runs any of it can read nobody's tasks.
+the web client on Cloudflare Workers, as files it serves, free), and whoever runs any of it can read nobody's tasks.
 
 - **A relay of Lumenna's own**, or n0's paid ones (shared or dedicated relays through Iroh
   Services). n0's public relays are for development and hobby use, rate-limited by limits it
@@ -544,13 +544,28 @@ the encrypted store's public address for being told of changes (5).
   - BTSpeak's help topics (H-Chord); the Orbit devices, the BrailleSense and the braille readers
     show the same topics as lines.
   - EPUB 3, and braille-ready BRF through liblouis, to download.
+- **Report a Problem** (decided 2027-01-01), in every app, for a problem or a suggestion, without a GitHub
+  account, which many people find confusing. The form and its words are the core's, as every form is. A
+  Cloudflare Worker of ours makes each report an issue in Lumenna's own public repository, as SandFly's
+  (`tools/report-worker`, Apache-2.0) does in a private one.
+  - **It is public, and says so before it is sent**: the whole of what will be sent is there to read first,
+    which is what the person typed, Lumenna's version and the kind of device, and a log only if they add
+    it. Nothing of their tasks, blocks or notes goes unless they type it, and the form has no line for
+    an email address. What should not be public, a security problem above all, goes to the support address,
+    which the form names.
+  - **Answers come back to the app**: the Worker gives each report a secret, kept on that device, by
+    which the app reads the replies written on the issue and whether it is closed, and sends the
+    person's own.
+  - The Worker writes as a GitHub App of its own, not as a person, breaks mentions so that nobody is
+    notified by a report, and takes so many a day from one address and in all. A report that cannot be
+    sent is kept, to send later.
 
 - **Packaging**, platform by platform. `release.yml` builds every app unsigned, each checked
   as a person would get it; nothing is signed or published yet. A command-line user has no app
   to prompt for updates, so packages matter most for `lum`.
   - **For all of them**: a version tag making a GitHub Release that carries the builds; the
-    domain, `lumenna.app` (its DNS on Cloudflare), with the site and the web client on
-    Cloudflare Pages; one appcast there (`lumenna.app/updates/…`), each entry signed with an
+    domain, `lumenna.app` (bought 2027-01-01, its DNS on Cloudflare), with the site and the web client on
+    Cloudflare Workers, which Cloudflare now advises over Pages for a new site; one appcast there (`lumenna.app/updates/…`), each entry signed with an
     EdDSA key, read by Sparkle, WinSparkle and the AppImage's updater; a `lumenna` alias for
     `lum`.
   - **The licence** (decided 2026-12-28) stays the AGPL, with an added permission (its section 7)
@@ -627,7 +642,8 @@ the encrypted store's public address for being told of changes (5).
   - **The braille readers.** Built: the `.ipk` for Entware's opkg, which Leaven installs with,
     linted and checked to hold the readers' ARM hard-float program. Still to come: a feed opkg
     finds it in, so a reader updates it with `opkg upgrade` rather than from a copied file.
-  - **The web client.** Built: the static site. Still to come: serving it, from Cloudflare Pages.
+  - **The web client.** Built: the static site. Still to come: serving it, from Cloudflare
+    Workers.
 - **BTSpeak's App Store**, Blazie's, once it ships (nothing of it was in `btspeak-dev` on
   2026-10-23): an ordinary Debian package for arm64 (`Section: btspeak-apps`), named
   `lumenna`. `/opt/lumenna` holds the app, its core and `lum`, the background service's unit
