@@ -55,7 +55,7 @@ fn core_schema_change() -> &'static (ChangeHash, Vec<u8>) {
     CHANGE.get_or_init(|| {
         let mut doc = Doc::new(DocId::Core).doc;
         let genesis = doc.get_heads();
-        doc.set_actor(ActorId::from(GENESIS_ACTOR));
+        write_as(&mut doc, ActorId::from(GENESIS_ACTOR));
         let projects = match doc.get(ROOT, "projects") {
             Ok(Some((Value::Object(ObjType::Map), id))) => id,
             _ => unreachable!("the genesis creates `projects`"),
@@ -98,7 +98,7 @@ fn core_later_changes() -> &'static [(ChangeHash, Vec<u8>)] {
     CHANGES.get_or_init(|| {
         let mut doc = Doc::new(DocId::Core).doc;
         doc.load_incremental(&core_schema_change().1).expect("the second change follows the genesis");
-        doc.set_actor(ActorId::from(GENESIS_ACTOR));
+        write_as(&mut doc, ActorId::from(GENESIS_ACTOR));
         LATER
             .iter()
             .map(|name| {
@@ -264,13 +264,13 @@ impl Doc {
     #[must_use]
     pub fn new(id: DocId) -> Self {
         let mut doc = AutoCommit::new();
-        doc.set_actor(ActorId::from(GENESIS_ACTOR));
+        write_as(&mut doc, ActorId::from(GENESIS_ACTOR));
         for name in id.collections() {
             doc.put_object(ROOT, *name, ObjType::Map)
                 .expect("the root of a fresh document accepts a map");
         }
         doc.commit_with(CommitOptions::default().with_time(0).with_message("genesis"));
-        doc.set_actor(ActorId::random());
+        write_as(&mut doc, ActorId::random());
         Self { id, doc, revive: BTreeMap::new(), by_word: true }
     }
 
@@ -338,9 +338,13 @@ impl Doc {
     ///
     /// `state` is what this side knows of the peer's view of this document; one is kept per
     /// peer and per document for the length of a sync session.
-    pub fn sync_message(&mut self, state: &mut automerge::sync::State) -> Option<Vec<u8>> {
+    ///
+    /// # Errors
+    ///
+    /// If Automerge cannot sync the document.
+    pub fn sync_message(&mut self, state: &mut automerge::sync::State) -> Result<Option<Vec<u8>>> {
         use automerge::sync::SyncDoc;
-        self.doc.sync().generate_sync_message(state).map(automerge::sync::Message::encode)
+        Ok(self.doc.sync()?.generate_sync_message(state).map(automerge::sync::Message::encode))
     }
 
     /// Takes in a peer's sync message.
@@ -357,7 +361,7 @@ impl Doc {
         let message = automerge::sync::Message::decode(bytes).map_err(|e| {
             StoreError::Unreadable(format!("a peer sent a sync message that does not read: {e}"))
         })?;
-        self.doc.sync().receive_sync_message(state, message)?;
+        self.doc.sync()?.receive_sync_message(state, message)?;
         Ok(())
     }
 
@@ -440,7 +444,7 @@ impl Doc {
     #[must_use]
     pub fn fork(&mut self) -> Self {
         let mut doc = self.doc.fork();
-        doc.set_actor(automerge::ActorId::random());
+        write_as(&mut doc, automerge::ActorId::random());
         Self { id: self.id, doc, revive: BTreeMap::new(), by_word: self.by_word }
     }
 
@@ -567,7 +571,7 @@ impl Doc {
                 if let Some(now) = now.filter(|now| now.says != says)
                     && let Some((_, text)) = made.state.get(&made.map, field)?
                 {
-                    made.state.set_actor(actor_named(&format!("{}\0{field}\0{}\0{says}\0{}", made.name, now.by_word, now.says)));
+                    write_as(&mut made.state, actor_named(&format!("{}\0{field}\0{}\0{says}\0{}", made.name, now.by_word, now.says)));
                     now.write(&mut made.state, &text)?;
                     self.doc.load_incremental(&committed(&mut made.state)?.1)?;
                 }
@@ -1937,7 +1941,7 @@ impl Alike {
         let at = state.collection_for_write(collection)?;
         let mut state = state.doc;
         let name = format!("lumenna-external\0{}\0{collection}\0{key}\0{nth}", doc.name());
-        state.set_actor(actor_named(&name));
+        write_as(&mut state, actor_named(&name));
         let map = state.put_object(&at, key, ObjType::Map)?;
         for inside in Self::inside(collection) {
             state.put_object(&map, *inside, ObjType::Map)?;
@@ -1961,7 +1965,7 @@ impl Alike {
 /// merge. **Frozen**, as that is.
 fn begin_text(state: &mut AutoCommit, name: &str, map: &ObjId, field: &str, says: &str, by_word: bool) -> Result<(ChangeHash, Vec<u8>)> {
     let by_word = by_word && crate::texts::of_words(says);
-    state.set_actor(actor_named(&format!("{name}\0{field}\0{by_word}\0{says}")));
+    write_as(state, actor_named(&format!("{name}\0{field}\0{by_word}\0{says}")));
     let text = state.put_object(map, field, ObjType::Text)?;
     crate::texts::write(state, &text, says, by_word)?;
     committed(state)
@@ -2228,7 +2232,7 @@ impl<'a> Maker<'a> {
                 Raw::Text(RawText { says: link.clone(), by_word }).to_json()
             );
             let mut next = state.fork();
-            next.set_actor(actor_named(&name));
+            write_as(&mut next, actor_named(&name));
             crate::texts::write(&mut next, &target, link, by_word)?;
             // A link that changes nothing, from a text already as it was, is no change at all.
             let Some(hash) = next.commit_with(CommitOptions::default().with_time(0)) else { continue };
@@ -2257,7 +2261,7 @@ impl<'a> Maker<'a> {
                 Raw::Scalar(link.clone()).to_json()
             );
             let mut next = state.fork();
-            next.set_actor(actor_named(&name));
+            write_as(&mut next, actor_named(&name));
             next.put(obj, key, link.clone())?;
             // A link giving the value already there (two devices gave it alike) is no change at all.
             if next.pending_ops() == 0 {
@@ -2303,7 +2307,7 @@ impl<'a> Maker<'a> {
             name.push('\0');
             name.push_str(&raw.to_json().to_string());
         }
-        state.set_actor(actor_named(&name));
+        write_as(&mut state, actor_named(&name));
         match whole {
             Some(raw) => raw.write_at(&mut state, obj, key)?,
             None => {
@@ -2438,6 +2442,14 @@ impl<'a> Maker<'a> {
 /// name on every device, so the same actor.
 fn actor_named(name: &str) -> ActorId {
     ActorId::from(uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, name.as_bytes()).as_bytes().as_slice())
+}
+
+/// Has `doc` write its changes as `actor` from here on. Automerge would rather choose actors
+/// itself, for the authors it signs for; Lumenna gives no author, and a change two devices make
+/// apart is the same change only while both can say whose it is.
+#[expect(deprecated, reason = "the only way to name the actor a change is made as")]
+pub(crate) fn write_as(doc: &mut AutoCommit, actor: ActorId) {
+    doc.set_actor(actor).expect("only a document with an author refuses an actor, and none here has one");
 }
 
 /// Heads by document, as text kept in a device's local state: a line each, the document's name

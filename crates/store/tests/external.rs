@@ -997,3 +997,62 @@ fn an_import_undone_can_be_made_again() {
     store.redo().unwrap();
     assert_eq!(only_task(&mut store).notes, "Two pints.");
 }
+
+/// Every change of `stores`, each by the start of its hash.
+fn changes_of(stores: impl IntoIterator<Item = Store>) -> BTreeSet<String> {
+    let mut hashes = BTreeSet::new();
+    for mut store in stores {
+        store.load_all_years().unwrap();
+        for name in store.sync_documents().unwrap() {
+            for bytes in store.changes_since(&name, &[]).unwrap() {
+                hashes.insert(automerge::Change::from_bytes(bytes).unwrap().hash().to_string()[..16].to_owned());
+            }
+        }
+    }
+    hashes
+}
+
+/// A device that is told of things from elsewhere, again after they moved and after another
+/// device was told otherwise.
+fn told_things() -> BTreeSet<String> {
+    let mut moved = Store::open_in_memory().unwrap();
+    moved.take_in(&assigned("Lab report", date(2030, 4, 9)), at(0)).unwrap();
+    moved.take_in(&assigned("Lab report, moved", date(2030, 4, 16)), at(10)).unwrap();
+    moved.take_in(&met(meeting("Standup", date(2030, 4, 1), "Bring slides")), at(20)).unwrap();
+    moved.take_in(&met(meeting("Standup now", date(2031, 4, 1), "Bring slides and notes")), at(30)).unwrap();
+    let mut daily = Store::open_in_memory().unwrap();
+    daily.take_in(&met(repeating("Daily")), at(0)).unwrap();
+    daily.take_in(&met(repeating("Daily, renamed")), at(5)).unwrap();
+    let (mut one, mut other) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+    one.take_in(&assigned("One", date(2030, 4, 9)), at(0)).unwrap();
+    other.take_in(&assigned("One", date(2030, 4, 9)), at(0)).unwrap();
+    one.take_in(&assigned("Two", date(2030, 4, 10)), at(1)).unwrap();
+    other.take_in(&assigned("Three", date(2030, 4, 11)), at(2)).unwrap();
+    sync_through(&mut one, &mut other);
+    one.take_in(&assigned("Four", date(2030, 4, 12)), at(3)).unwrap();
+    sync_through(&mut one, &mut other);
+    changes_of([moved, daily, one])
+}
+
+#[test]
+fn the_changes_two_devices_make_the_same_are_the_bytes_they_always_were() {
+    // Devices of different builds sync for good: one that wrote any of these otherwise would make a
+    // second record of what the other has. A newer Automerge must change none.
+    let alike: Vec<String> = told_things().intersection(&told_things()).cloned().collect();
+    assert_eq!(
+        alike,
+        [
+            "2844e65a0f6dcac4",
+            "2dc4fa70ef6d3a32",
+            "795f6fcf544da422",
+            "822d22ab40659a77",
+            "a232c6d899835d9b",
+            "a5e5d145acd72bd3",
+            "be4c7eea6d7274d3",
+            "be895c882150152d",
+            "d577619238bfd0bd",
+            "f4b89238f1a12da8",
+            "f9f75e8c3578d449",
+        ]
+    );
+}

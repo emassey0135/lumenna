@@ -14,6 +14,7 @@
 use automerge::transaction::Transactable;
 use automerge::{ActorId, AutoCommit, ChangeHash, ObjId, ObjType, ROOT, ReadDoc, TextEncoding, Value};
 
+use crate::doc::write_as;
 use crate::error::Result;
 
 /// Where each of a text's words begins: a word is with the space or the line break before it, so
@@ -230,12 +231,15 @@ pub(crate) fn edited(before: &str, after: String, now: &str) -> Result<String> {
     if before == now {
         return Ok(after);
     }
-    let mut shared = AutoCommit::new().with_actor(ActorId::from([0].as_slice()));
+    let mut shared = AutoCommit::new();
+    write_as(&mut shared, ActorId::from([0].as_slice()));
     let id = shared.put_object(ROOT, "text", ObjType::Text)?;
     shared.update_text(&id, before)?;
-    let mut elsewhere = shared.fork().with_actor(ActorId::from([1].as_slice()));
+    let mut elsewhere = shared.fork();
+    write_as(&mut elsewhere, ActorId::from([1].as_slice()));
     elsewhere.update_text(&id, now)?;
-    let mut here = shared.with_actor(ActorId::from([2].as_slice()));
+    let mut here = shared;
+    write_as(&mut here, ActorId::from([2].as_slice()));
     here.update_text(&id, &after)?;
     here.merge(&mut elsewhere)?;
     Ok(here.text(&id)?)

@@ -1073,9 +1073,9 @@ impl Store {
         match self.route(&name.generation, adoption) {
             Route::Current => {
                 self.open_for_sync(name.id)?;
-                Ok(self.docs.get_mut(name.id).sync_message(state))
+                self.docs.get_mut(name.id).sync_message(state)
             }
-            Route::Staging => Ok(adoption.staging.as_mut().and_then(|s| s.docs.get_mut(name.id).sync_message(state))),
+            Route::Staging => adoption.staging.as_mut().map_or(Ok(None), |s| s.docs.get_mut(name.id).sync_message(state)),
             Route::Older => Ok(None),
         }
     }

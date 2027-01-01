@@ -24,7 +24,7 @@ id = "dev.emassey0135.Lumenna"
 package_id = "dev.emassey0135.lumenna"
 
 [workspace.dependencies]
-automerge = "0.12"
+automerge = "0.13"
 anstream = "1"
 anstyle = "1"
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
