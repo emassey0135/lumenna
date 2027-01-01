@@ -20,8 +20,8 @@ final class KeyboardUITests: XCTestCase {
     /// The screen as it was when a check failed, kept with the results: what went wrong on a
     /// runner can be seen, not only read about.
     override func record(_ issue: XCTIssue) {
-        if let app {
-            let shot = XCTAttachment(screenshot: app.screenshot())
+        if app != nil {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "Failure"
             shot.lifetime = .keepAlways
             add(shot)

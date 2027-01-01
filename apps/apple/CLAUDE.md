@@ -487,8 +487,11 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **The drawing** (`Shared/Screens/Timeline.swift`, `WithTimeline` around the day's and the list's own) is
   beside the list from 560 points wide (820 with columns), else over it, and left out where VoiceOver
   explores by touch unless `overTouchReader`, where there is too little height, and over the list at the
-  accessibility text sizes. All of it is hidden from accessibility, so a UI test presses it by where the
-  list or the navigation bar is. While a block is dragged near an edge it scrolls on. The watch's is a
+  accessibility text sizes. All of it is one element, hidden from accessibility (hidden
+  by itself, its scroll view fails the Mac's audit), so a UI test presses it by where the
+  list or the navigation bar is. While a block is dragged near an edge it scrolls on. A block's drag comes before the
+  scrolling (`highPriorityGesture`: on iOS 17 the scrolling took it) and tells by itself whether the whole or
+  the end was taken, since it comes before the end's own too. The watch's is a
   narrow bar over the day's rows (`Watch/DayBar.swift`), which nothing can be done to.
 
 ## The macOS app

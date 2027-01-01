@@ -337,6 +337,9 @@ final class LumennaMacUITests: XCTestCase {
         try audit("tasks with details")
         place("Today")
         try audit("the day")
+        // The day to scale is there too, of which nothing is said: not even its hours.
+        let hour = app.descendants(matching: .any).matching(NSPredicate(format: "label == '9 AM' OR value == '9 AM'")).firstMatch
+        XCTAssertFalse(hour.exists, app.debugDescription)
     }
 
     func testTheBlockFormPassesAnAudit() throws {

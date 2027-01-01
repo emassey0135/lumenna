@@ -35,9 +35,14 @@ class DrawnDayTest(unittest.TestCase):
         top, across = at.y - 8 - at.height, at.x + at.width // 2
         mouse = session.keyboard
         mouse.point(across, top + 80)
-        for down in (True, False):
-            mouse.button(down)
-        pump(1)
+        # Until it is there to press: it is drawn, and scrolled to its place, a while after the list on a
+        # slow machine. Far enough apart to be presses each alone.
+        for _ in range(5):
+            for down in (True, False):
+                mouse.button(down)
+            pump(2)
+            if "Deep work" in session.focus():
+                break
         self.assertIn("Deep work", session.focus())
         mouse.drag(across, top + 140)
         pump(1)

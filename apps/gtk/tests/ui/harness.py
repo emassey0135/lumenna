@@ -411,6 +411,19 @@ class Session:
                     return Atspi.Text.get_text(label, 0, -1)
         return ""
 
+    def open_row_menu(self, seconds=5):
+        """Opens the menu of the row in hand, giving its first item once focus has stayed there: as the menu
+        comes up it puts focus on its first item, and a Down pressed before then was undone by it."""
+        self.press("Shift+F10")
+        end = time.monotonic() + seconds
+        was, since = self.menu_item(), time.monotonic()
+        while (not was or time.monotonic() - since < 1) and time.monotonic() < end:
+            pump(0.1)
+            now = self.menu_item()
+            if now != was:
+                was, since = now, time.monotonic()
+        return was
+
     def next_menu_item(self, seconds=3):
         """Moves down a menu, giving the item come to once focus is there: a slow machine takes a
         while to move it."""

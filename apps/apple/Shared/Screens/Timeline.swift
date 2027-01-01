@@ -121,6 +121,9 @@ private struct Timeline: View {
             }
         }
         .font(small)
+        // One thing first, then hidden: of a hidden scroll view macOS leaves the window's parts and their
+        // parents at odds, as Apple's audit finds.
+        .accessibilityElement(children: .ignore)
         .accessibilityHidden(true)
     }
 
@@ -220,7 +223,8 @@ private struct Timeline: View {
                         .shadow(radius: dragged ? 4 : 0)
                         .zIndex(dragged ? 1 : 0)
                         .modifier(StandsFor(key: given.key, inHand: given.taken, rows: rows))
-                        .gesture(drag(at, given, .whole, size, near), including: given.moves && Self.drags(given) ? .all : .subviews)
+                        // Before the scrolling, which on iOS 17 took the drag of a block in hand for its own.
+                        .highPriorityGesture(drag(at, given, size, near), including: given.moves && Self.drags(given) ? .all : .subviews)
                 }
                 if let now = drawing.now {
                     Color.warningLabel
@@ -253,23 +257,33 @@ private struct Timeline: View {
         #endif
     }
 
-    /// A block's end, taken to make it longer or shorter.
-    private func handle(_ at: Int, _ drawn: LumennaApp.DrawnBox, _ size: CGSize, _ near: @escaping (CGFloat) -> Void) -> some View {
+    /// How tall a block's end is, which is taken to make it longer or shorter.
+    private static func end(of drawn: LumennaApp.DrawnBox, _ size: CGSize) -> CGFloat {
         #if os(macOS)
         let tall: CGFloat = 6
         #else
         let tall: CGFloat = 16
         #endif
-        return Color.clear
-            .frame(height: min(tall, CGFloat(drawn.height) * size.height / 3))
+        return min(tall, CGFloat(drawn.height) * size.height / 3)
+    }
+
+    /// A block's end, dragged by itself only where the block cannot be: else the block's own drag tells.
+    private func handle(_ at: Int, _ drawn: LumennaApp.DrawnBox, _ size: CGSize, _ near: @escaping (CGFloat) -> Void) -> some View {
+        Color.clear
+            .frame(height: Self.end(of: drawn, size))
             .contentShape(Rectangle())
-            .gesture(drag(at, drawn, .end, size, near), including: Self.drags(drawn) ? .all : .none)
+            .highPriorityGesture(drag(at, drawn, size, near), including: !drawn.moves && Self.drags(drawn) ? .all : .none)
             #if os(macOS)
             .onHover { over in if over { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
             #endif
     }
 
-    private func drag(_ at: Int, _ given: LumennaApp.DrawnBox, _ grip: LumennaApp.Grip, _ size: CGSize, _ near: @escaping (CGFloat) -> Void) -> some Gesture {
+    /// What was taken hold of at `y`: the end, or the whole.
+    private static func grip(of drawn: LumennaApp.DrawnBox, at y: CGFloat, _ size: CGSize) -> LumennaApp.Grip {
+        drawn.stretches && y >= CGFloat(drawn.top + drawn.height) * size.height - end(of: drawn, size) ? .end : .whole
+    }
+
+    private func drag(_ at: Int, _ given: LumennaApp.DrawnBox, _ size: CGSize, _ near: @escaping (CGFloat) -> Void) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named("space"))
             .updating($dragging) { _, dragging, _ in dragging = true }
             .onChanged { moved in
@@ -278,12 +292,13 @@ private struct Timeline: View {
                     grabbed = moved.startLocation.y
                     watchForEscape()
                 }
-                ghost = (at, self.moved(given, grip, moved, size))
+                ghost = (at, self.moved(given, moved, size))
                 near(moved.location.y)
             }
             .onEnded { moved in
                 let left = givenUp
-                let drawn = self.moved(given, grip, moved, size)
+                let drawn = self.moved(given, moved, size)
+                let grip = Self.grip(of: given, at: moved.startLocation.y, size)
                 letGo()
                 guard !left else { return }
                 guard let block = drawn.block else { return }
@@ -291,8 +306,8 @@ private struct Timeline: View {
             }
     }
 
-    private func moved(_ given: LumennaApp.DrawnBox, _ grip: LumennaApp.Grip, _ moved: DragGesture.Value, _ size: CGSize) -> LumennaApp.DrawnBox {
-        LumennaApp.dragged(drawn: given, grip: grip, by: Float((moved.location.y - grabbed) / max(size.height, 1)), twelveHour: drawing.twelveHour)
+    private func moved(_ given: LumennaApp.DrawnBox, _ moved: DragGesture.Value, _ size: CGSize) -> LumennaApp.DrawnBox {
+        LumennaApp.dragged(drawn: given, grip: Self.grip(of: given, at: moved.startLocation.y, size), by: Float((moved.location.y - grabbed) / max(size.height, 1)), twelveHour: drawing.twelveHour)
     }
 
     /// Escape puts a block being dragged back, as it does everywhere on a Mac.

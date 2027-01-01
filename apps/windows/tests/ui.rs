@@ -590,8 +590,7 @@ fn a_project_renamed_from_the_sidebar_is_shown_under_its_new_name_its_row_still_
     });
     app.reach("Garden");
     app.post(&["f2"]);
-    let asked = automation::wait(Duration::from_secs(5), || app.front().iter().any(|l| l.contains("Edit") && l.contains("FOCUSED")).then_some(()));
-    assert!(asked.is_some(), "F2 asks for the name: {:#?}", app.front());
+    assert!(app.lands(|focus| focus.contains("Edit 'Name:'")), "F2 asks for the name: {:#?}", app.front());
     app.post(&["text:Allotment", "enter"]);
     let renamed = automation::wait(Duration::from_secs(5), || app.focus().contains("TreeItem 'Allotment").then_some(()));
     assert!(renamed.is_some(), "the sidebar's row in hand follows the rename: {}", app.focus());
@@ -811,10 +810,7 @@ fn a_saved_filters_query_and_a_blocks_tasks_from_complete_as_the_filter_does() {
     app.reach("Urgent");
     app.post(&["context"]);
     choose_from_menu(&app, "Change Query...");
-    let asked = automation::wait(Duration::from_secs(5), || {
-        app.front().iter().any(|l| l.contains("Edit 'Query:'") && l.contains("FOCUSED")).then_some(())
-    });
-    assert!(asked.is_some(), "Change Query asks for the query: {:#?}", app.front());
+    assert!(app.lands(|focus| focus.contains("Edit 'Query:'")), "Change Query asks for the query: {:#?}", app.front());
     // Nothing opens by itself; Down offers what fits.
     app.post(&["end", "text: #Wo"]);
     assert!(!app.automation.menu_open());
@@ -2096,7 +2092,7 @@ fn a_trashed_tasks_menu_offers_erase_permanently_after_delete_from_trash_and_its
     })
     .unwrap_or_else(|| panic!("it asks: {:#?}", app.front()));
     assert!(asked.iter().any(|l| l.contains("rebuilds your database")), "{asked:#?}");
-    assert!(asked.iter().any(|l| l.contains("Button 'Cancel'") && l.contains("FOCUSED")), "Cancel is the default: {asked:#?}");
+    assert!(app.lands(|focus| focus.contains("Button 'Cancel'")), "Cancel is the default: {asked:#?}");
     app.post(&["esc"]);
     assert_eq!(in_the_trash(&app), ["Old secret"], "nothing was erased");
 

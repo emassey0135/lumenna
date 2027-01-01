@@ -357,8 +357,7 @@ class TaskListTest(unittest.TestCase):
         self.session.lum("task", "rm", self.ids["Buy milk"])
         self.session.press("Control+4", wait=1.5)
         self.assertIn("Buy milk", self.session.focus())
-        self.session.press("Shift+F10")
-        offered = [self.session.menu_item()]
+        offered = [self.session.open_row_menu()]
         while offered[-1] != "Erase Permanently…" and len(offered) < 6:
             offered.append(self.session.next_menu_item())
         self.assertEqual(offered, ["Restore", "Delete from Trash…", "Erase Permanently…"])

@@ -53,9 +53,10 @@ struct ScreenActionButton: View {
 }
 
 /// The screen's own actions as a row of buttons, in the core's order, with `trailing` after them
-/// (the day's Day Actions): side by side while they fit, then on two lines, and one above another
-/// only once the text is too large for that. `spread` sets them across the width, as the iPhone's
-/// day has them; else they keep together at the leading edge, as the Mac's do.
+/// (the day's Day Actions): side by side while they fit, then on as few lines as they fit on, and one
+/// above another only where no two do, since a column takes the height of what is under it. `spread`
+/// sets them across the width, as the iPhone's day has them; else they keep together at the leading
+/// edge, as the Mac's do.
 struct ScreenActionRow<Trailing: View>: View {
     let actions: [LumennaApp.ScreenAction]
     var spread = false
@@ -63,16 +64,33 @@ struct ScreenActionRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        let half = (actions.count + 1) / 2
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { buttons(actions[...], spread: spread); trailing() }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) { buttons(actions[..<half], spread: spread) }
-                HStack(spacing: 8) { buttons(actions[half...], spread: spread); trailing() }
+            ForEach(widths, id: \.self) { width in
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(stride(from: 0, to: max(actions.count, 1), by: width)), id: \.self) { start in
+                        let end = min(start + width, actions.count)
+                        HStack(spacing: 8) {
+                            buttons(actions[start..<end], spread: spread)
+                            if end == actions.count { trailing() }
+                        }
+                    }
+                }
             }
-            // One above another: a spacer between them would stretch the column.
+            // One above another, what comes after them too: a spacer between them would stretch the column.
             VStack(alignment: .leading, spacing: 8) { buttons(actions[...], spread: false); trailing() }
         }
+    }
+
+    /// How many go on a line, for one line, two, three and so on, while a line has more than one. Across the
+    /// width, two lines at most: text grown past that is an iPhone's at its largest, read one above another.
+    private var widths: [Int] {
+        guard actions.count > 1 else { return [1] }
+        var widths: [Int] = []
+        for lines in 1...(spread ? 2 : actions.count) {
+            let width = (actions.count + lines - 1) / lines
+            if width > 1, widths.last != width { widths.append(width) }
+        }
+        return widths
     }
 
     @ViewBuilder private func buttons(_ shown: ArraySlice<LumennaApp.ScreenAction>, spread: Bool) -> some View {

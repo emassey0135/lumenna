@@ -622,6 +622,8 @@ jobs:
       # for what ships (release.yml): build-core.sh passes these on.
       CARGO_PROFILE_RELEASE_LTO: "off"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      # As a debug core has them: the service the sign-in tests stand in for Google is only in such a one.
+      CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
     steps:
       - uses: actions/checkout@v7
         with:

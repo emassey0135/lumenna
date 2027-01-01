@@ -821,7 +821,20 @@ class LumennaTest {
         // Android's dialog is the print spooler's: what the app gave it is a job of the app's own.
         rule.waitUntil(20_000) { printing.printJobs.size > before }
         assertTrue(printing.printJobs.map { it.info.label }.toString(), printing.printJobs.any { it.info.label.startsWith("Lumenna 20") })
-        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        // Closed once it is there, and gone before this ends: on a slow device it comes well after the job, and
+        // Back, or the dialog, was then the next test's.
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun inFront() = automation.rootInActiveWindow?.packageName?.toString()
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.packageName
+        rule.waitUntil(30_000) { inFront().let { it != null && it != app } }
+        rule.waitUntil(30_000) {
+            val front = inFront()
+            if (front != null && front != app) {
+                automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                Thread.sleep(1_000)
+            }
+            front == app
+        }
     }
 
     @Test

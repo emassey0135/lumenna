@@ -35,8 +35,9 @@ final class LumennaUITests: XCTestCase {
     /// The screen as it was when a check failed, kept with the results: what went wrong on a
     /// runner can be seen, not only read about.
     override func record(_ issue: XCTIssue) {
-        if let app {
-            let shot = XCTAttachment(screenshot: app.screenshot())
+        // The screen's, not the app's: an app that has ended has none, and failing to take it came here again.
+        if app != nil {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = "Failure"
             shot.lifetime = .keepAlways
             add(shot)
@@ -122,6 +123,9 @@ final class LumennaUITests: XCTestCase {
 
     /// Shows a row's swipe actions, as VoiceOver lists them.
     private func reveal(actionsOf row: XCUIElement, leading: Bool = false) {
+        // Clear of the tab bar first, which takes the swipe of a row under it: on a small phone the day's last is.
+        let bar = app.tabBars.firstMatch
+        if !pad, bar.exists, row.frame.maxY > bar.frame.minY { app.swipeUp() }
         if leading { row.swipeRight() } else { row.swipeLeft() }
     }
 
