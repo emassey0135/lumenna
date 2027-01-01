@@ -38,7 +38,9 @@ guest_run() {
   shift 2
   for _ in 1 2 3 4 5; do
     status=0
-    "$prlctl" exec "$vm" --current-user "$@" > "$log" 2>&1 &
+    # Emptied here and not by the command beside this, or the run before's last line could be read as its own.
+    : > "$log"
+    "$prlctl" exec "$vm" --current-user "$@" >> "$log" 2>&1 &
     running=$!
     while kill -0 "$running" 2> /dev/null; do
       finished=$(tr -d '\r' < "$log" | sed -n 's/^finished \([0-9-]*\)$/\1/p')
