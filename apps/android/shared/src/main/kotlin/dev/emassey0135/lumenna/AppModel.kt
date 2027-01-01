@@ -53,6 +53,9 @@ class AppModel(
 
         /** What the app was last told this device can do, which is every screen's. */
         var able: Abilities? = null
+
+        /** Whether a window in front has said it. */
+        var ableInFront = false
     }
 
     private val screens: Screens = beside?.screens ?: Screens()
@@ -85,17 +88,20 @@ class AppModel(
      * given it as a file to keep; one that [draws] shows a day beside its list, which no braille device does.
      * Where the page a calendar service is signed in to on comes back to is [browser]. One that can open
      * another window beside this one has [windows], told again as the room for one comes and goes, by the
-     * window in front: one on another display may have room where this has none. Told the same, the app is not.
+     * window [inFront]: one on another display may have room where this has none, so one that is not counts only
+     * until one that is has said. Told the same, the app is not told again.
      */
     fun able(
         files: Boolean, ownAbout: Boolean, links: Boolean, prints: Boolean = false, draws: Boolean = false, browser: ComesBack = ComesBack.NOWHERE,
-        windows: Boolean = false,
+        windows: Boolean = false, inFront: Boolean = true,
     ) {
+        if (closed || (!inFront && screens.ableInFront)) return
+        screens.ableInFront = screens.ableInFront || inFront
         val can = Abilities(
             files = files, backupFolder = true, ownAbout = ownAbout, links = links, maps = Maps.ANDROID, claudeDesktop = false,
             calendars = core.apps?.hasCalendars == true, contacts = core.apps?.hasContacts == true, reminders = false, draws = draws, prints = prints, browser = browser, windows = windows,
         )
-        if (closed || can == screens.able) return
+        if (can == screens.able) return
         screens.able = can
         send(ShellEvent.Abilities(can))
     }
@@ -347,7 +353,7 @@ class AppModel(
     private fun begin() {
         app.send(ShellEvent.Clock(clock))
         app.send(ShellEvent.Capitals(Capitals.SENTENCE))
-        able(files = true, ownAbout = true, links = true, browser = ComesBack.TO_AN_ANDROID_APP)
+        able(files = true, ownAbout = true, links = true, browser = ComesBack.TO_AN_ANDROID_APP, inFront = false)
     }
 }
 

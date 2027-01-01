@@ -47,6 +47,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -168,6 +169,21 @@ class WindowsTest {
         val beside = openAsked()
         rule.waitForIdle()
         assertEquals(day, beside.app.view.value!!.day!!.date)
+    }
+
+    @Test
+    fun whetherThereIsRoomForAnotherIsTheWindowInFrontsToSay() {
+        fun offered() = first.app.view.value!!.sidebar.any { entry -> entry.offered.any { it.name == "Open in new window" } }
+        fun say(core: Core, windows: Boolean, inFront: Boolean) {
+            rule.runOnIdle { core.app.able(files = true, ownAbout = false, links = true, windows = windows, inFront = inFront) }
+            rule.waitForIdle()
+        }
+        val beside = rule.runOnIdle { first.window() }
+        say(first, windows = true, inFront = true)
+        say(beside, windows = false, inFront = false)
+        assertTrue("one behind it does not say", offered())
+        say(beside, windows = false, inFront = true)
+        assertFalse(offered())
     }
 
     @Test

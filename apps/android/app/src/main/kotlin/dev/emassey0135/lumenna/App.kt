@@ -306,11 +306,14 @@ fun LumennaApp(
     // a schedule (in its own storage, `backUpIfDue`), and has no About of its own, so About is a
     // settings page.
     val windows = roomForWindows()
-    fun able() = core.app.able(files = true, ownAbout = false, links = true, prints = true, draws = true, browser = ComesBack.TO_AN_ANDROID_APP, windows = windows)
-    LaunchedEffect(core) { able() }
     // Whether there is room for another window is the one in front's to say.
     val inFront = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(core, windows, inFront) { if (inFront) able() }
+    LaunchedEffect(core, windows, inFront) {
+        core.app.able(
+            files = true, ownAbout = false, links = true, prints = true, draws = true, browser = ComesBack.TO_AN_ANDROID_APP,
+            windows = windows, inFront = inFront,
+        )
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(core) { core.app.openings.collect { Outside.open(context, core, it) } }
     LaunchedEffect(core) { core.app.windows.collect { context.startActivity(Windows.intent(context, it)) } }
