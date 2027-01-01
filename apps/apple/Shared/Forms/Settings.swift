@@ -335,13 +335,9 @@ struct LineSetting: View {
         TextField(setting.title, text: $text, prompt: Text(empty))
         #elseif os(iOS)
         // It wraps, so a large text size shows all of it (a one-line field scrolls sideways
-        // and is clipped); so Return arrives as a line break, and commits instead.
-        TextField("", text: Binding(get: { text }, set: { typed in
-            guard typed.contains(where: \.isNewline) else { text = typed; return }
-            text = typed.split(whereSeparator: \.isNewline).joined(separator: " ")
-            // Leaving the field commits it.
-            focused = false
-        }), prompt: example(empty), axis: .vertical)
+        // and is clipped).
+        // Leaving the field commits it.
+        TextField("", text: $text.oneLine { focused = false }, prompt: example(empty), axis: .vertical)
         .multilineTextAlignment(long ? .leading : .trailing)
         .takesTouchesAround()
         #else

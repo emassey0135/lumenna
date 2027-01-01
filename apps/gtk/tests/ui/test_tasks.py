@@ -320,6 +320,8 @@ class TaskListTest(unittest.TestCase):
         self.assertIn("1 task", said[0])
 
     def test_down_in_the_filter_offers_what_could_come_next(self):
+        # The pointer left where the menu comes up, which takes no item until it moves.
+        self.session.keyboard.point(420, 240)
         self.session.press("Control+f")
         self.session.press("Control+a", "BackSpace")
         self.session.type("#")
@@ -371,6 +373,25 @@ class TaskListTest(unittest.TestCase):
         said = self.session.said()
         self.assertTrue(said and said[0].startswith("Erased Buy milk permanently"), said)
         self.assertNotIn("Buy milk", self.session.lum("task", "list", "deleted"))
+
+    def test_a_pointer_resting_on_a_rows_menu_takes_no_key_and_counts_once_it_moves(self):
+        self.session.lum("task", "rm", self.ids["Buy milk"])
+        self.session.press("Control+4", wait=1.5)
+        every = ["Restore", "Delete from Trash…", "Erase Permanently…"]
+        mouse = self.session.keyboard
+        rested = set()
+        # Wherever the menu is: on each of its items, and above and below it.
+        for down in range(200, 340, 20):
+            mouse.point(420, down)
+            pump(0.3)
+            offered = [self.session.open_row_menu()] + [self.session.next_menu_item() for _ in range(3)]
+            self.assertEqual(offered, every + every[:1], f"the pointer {down} down")
+            for _ in range(2):
+                mouse.nudge(3, 0)
+                pump(0.4)
+            rested.add(self.session.menu_item())
+            self.session.press("Escape", wait=0.8)
+        self.assertEqual(rested, set(every), "moved, the pointer takes each item it is over")
 
     def test_history_lists_what_was_done_and_its_rows_keep_their_actions(self):
         self.session.press("space", wait=1)

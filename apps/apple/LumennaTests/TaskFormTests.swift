@@ -1,4 +1,5 @@
 import LumennaApp
+import SwiftUI
 import UIKit
 import XCTest
 @testable import Lumenna
@@ -145,5 +146,45 @@ final class TaskFormTests: XCTestCase {
         model.run(trash)
         settle()
         XCTAssertTrue(try core.app.device.listTasks(query: "").rows.contains { $0.id == other }, "the task beside it is not the one trashed")
+    }
+
+    func testReturnInALineThatWrapsIsReturnAndBreaksPastedInAreJoined() {
+        var (line, returns) = ("", 0)
+        let field = Binding(get: { line }, set: { line = $0 }).oneLine { returns += 1 }
+        func give(_ text: String) {
+            field.wrappedValue = text
+            let later = expectation(description: "a turn later")
+            DispatchQueue.main.async { later.fulfill() }
+            wait(for: [later], timeout: 5)
+        }
+        give("in 20 days")
+        XCTAssertEqual(returns, 0)
+        give("in 20 days\n")
+        XCTAssertEqual(line, "in 20 days")
+        XCTAssertEqual(returns, 1)
+        // In the middle of a word, where the caret was.
+        give("in 20 da\nys")
+        XCTAssertEqual(line, "in 20 days")
+        XCTAssertEqual(returns, 2)
+        // Over the whole line selected, which stays.
+        give("\n")
+        XCTAssertEqual(line, "in 20 days")
+        XCTAssertEqual(returns, 3)
+        give("in 20\n")
+        XCTAssertEqual(line, "in 20", "a shorter one pasted over it")
+        give("next\nfriday\n")
+        XCTAssertEqual(line, "next friday")
+        give("")
+        give("next friday\n")
+        XCTAssertEqual(line, "next friday")
+        XCTAssertEqual(returns, 3, "pasted, not pressed")
+        // More typed before the line is set right again.
+        field.wrappedValue = "next\nweek"
+        give("next week, or later")
+        XCTAssertEqual(line, "next week, or later")
+        field.wrappedValue = "next week, or later\n"
+        give("next week, or later still")
+        XCTAssertEqual(line, "next week, or later still")
+        XCTAssertEqual(returns, 3, "the person went on typing")
     }
 }

@@ -89,7 +89,8 @@ the project from `project.yml`; the `.xcodeproj` and `Generated/` are not commit
 - **A SwiftUI field that can grow (`axis: .vertical`) carries `takesTouchesAround()`**
   (`FormParts.swift`), a new one too: on iOS 17 VoiceOver's double tap touches the very top edge of
   its text, which can round to just outside it. A test finds one with `app.field("Title")`, since
-  before iOS 18 it is a text view and not a text field.
+  before iOS 18 it is a text view and not a text field. Return in one is a line break, which no
+  `onSubmit` is told of: one that holds a single line takes its text through `oneLine(returned:)`.
 - **Text entry wraps** (`LineEntry`): a one-line field scrolls sideways at large sizes and
   the audit flags it as clipped.
 - **A line in the filter or quick-add language completes two ways**

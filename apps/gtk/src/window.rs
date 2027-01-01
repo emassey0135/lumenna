@@ -137,6 +137,51 @@ pub fn menu_gone() {
     }
 }
 
+/// Has the pointer count in `menu` only as it moves, so that one left resting there takes nothing from the
+/// keys. GTK says again where it is each time anything in the window is laid out, and the item under it took
+/// focus each time: the menu opened on that item, every arrow key, which renames the menu bar's commands, was
+/// undone, and some items could not be come to. So its items do not watch for it until it moves; a click or a
+/// touch is theirs from the start.
+fn only_as_it_moves(menu: &gtk::PopoverMenu) {
+    let mut watching = Vec::new();
+    hovers(menu.upcast_ref(), &mut watching);
+    // Taken off: one with no phase is still told that the pointer came in.
+    for (item, hover) in &watching {
+        item.remove_controller(hover);
+    }
+    let pointer = gtk::EventControllerLegacy::new();
+    pointer.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let (at, watching) = (Cell::new(None), RefCell::new(watching));
+    pointer.connect_event(move |_, event| {
+        if event.event_type() != gtk::gdk::EventType::MotionNotify {
+            return glib::Propagation::Proceed;
+        }
+        let now = event.position();
+        let before = at.replace(now);
+        // GTK's own saying-again has no time; where it was as the menu opened is no move either.
+        if event.time() == 0 || before.is_none() || before == now {
+            return glib::Propagation::Stop;
+        }
+        for (item, hover) in watching.take() {
+            item.add_controller(hover);
+        }
+        glib::Propagation::Proceed
+    });
+    menu.add_controller(pointer);
+}
+
+/// What watches for the pointer in `widget` and all it holds.
+fn hovers(widget: &gtk::Widget, found: &mut Vec<(gtk::Widget, gtk::EventControllerMotion)>) {
+    let controllers = widget.observe_controllers();
+    let motions = (0..controllers.n_items()).filter_map(|index| controllers.item(index).and_downcast::<gtk::EventControllerMotion>());
+    found.extend(motions.map(|hover| (widget.clone(), hover)));
+    let mut child = widget.first_child();
+    while let Some(inner) = child {
+        hovers(&inner, found);
+        child = inner.next_sibling();
+    }
+}
+
 /// Announces `text` from the window `widget` is in.
 ///
 /// From the window, not the status line that shows it: GTK dropped an announcement from a
@@ -543,6 +588,7 @@ impl App {
                 menu_gone();
             });
         });
+        only_as_it_moves(&popover);
         MENU_OPEN.with(|open| open.set(true));
         popover.popup();
     }

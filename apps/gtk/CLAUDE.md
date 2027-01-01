@@ -318,6 +318,9 @@ made of. It names neither `lumenna-host` nor a connection of its own to the stor
   field's mnemonic letter before its hint ("A A time, such as 9am"): both Orca's and GTK's own.
 - **Dialogs are futures** (GTK 4 has no blocking `run`). While a popover menu is open,
   `window::spawn` waits for it to close, so a dialog is not mapped under a closing menu.
+- **The pointer counts in a row's menu only as it moves** (`window::only_as_it_moves`): GTK gives its place
+  again at every layout of the window, and the item under it takes focus, so a pointer left resting there
+  undid the arrow keys.
 - **A keyboard context menu opens when its keys are let go**: a popover opened on
   Shift+F10's press is closed by the releases.
 - **Reminders are `GNotification`s** (`reminders.rs`), so GNOME Shell shows them and Orca

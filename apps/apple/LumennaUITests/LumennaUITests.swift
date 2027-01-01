@@ -262,6 +262,10 @@ final class LumennaUITests: XCTestCase {
         calls.tap()
         let filled = NSPredicate(format: "value BEGINSWITH '@calls'")
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: filled, evaluatedWith: filter)], timeout: 5), .completed, "\(filter.value ?? "")")
+        // Return is done with it, and never a line break in it.
+        filter.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard went")
+        XCTAssertFalse((filter.value as? String ?? "").contains("\n"), "\(filter.value ?? "")")
     }
 
     func testCompletingRemovesTheTaskAndUndoBringsItBack() {
@@ -774,8 +778,8 @@ final class LumennaUITests: XCTestCase {
         // Its own start, not the form's next hour: the same whenever the test runs.
         setStart((hour: "11", minute: "00", period: "PM"))
         app.buttons["Break"].tap()
-        let takes = app.switches["Takes tasks"]
-        if !(takes.waitForExistence(timeout: 5) && takes.isHittable) { app.swipeUp() }
+        // Dragged to, not flicked: on the SE a flick carried on past it, and a list has none of the rows gone by.
+        let takes = app.switches["Takes tasks"].scrolledTo(in: app)
         // Still for a moment first: a tap while the form still glides after the swipe only
         // stops it, and on a runner the break was saved taking no tasks.
         // Up to six seconds: on a slow runner the glide outlasted three, and the tap, landing

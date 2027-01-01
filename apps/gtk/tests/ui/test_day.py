@@ -30,7 +30,14 @@ class DrawnDayTest(unittest.TestCase):
         tree = session.focused()
         while tree.get_role() != Atspi.Role.TREE:
             tree = tree.get_parent()
-        at = tree.get_extents(Atspi.CoordType.WINDOW)
+        # Once the window, made as large as the screen, is laid out: on a slow machine it was measured before.
+        at, before = tree.get_extents(Atspi.CoordType.WINDOW), None
+        for _ in range(10):
+            if before and (at.x, at.y, at.width, at.height) == before:
+                break
+            before = (at.x, at.y, at.width, at.height)
+            pump(1)
+            at = tree.get_extents(Atspi.CoordType.WINDOW)
         # Over the list, as tall as it is; it opens an hour before the block, an hour being four lines.
         top, across = at.y - 8 - at.height, at.x + at.width // 2
         mouse = session.keyboard

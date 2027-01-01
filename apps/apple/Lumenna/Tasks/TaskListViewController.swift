@@ -28,17 +28,12 @@ struct TaskListScreen: View {
                 List {
                     Section {
                         if model.filters {
-                            TextField(QuickAddText.filter, text: $model.filter, prompt: Text(QuickAddText.filterHint), axis: .vertical)
+                            TextField(QuickAddText.filter, text: $model.filter.oneLine(returned: found), prompt: Text(QuickAddText.filterHint), axis: .vertical)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .focused($typing)
                                 .accessibilityLabel(QuickAddText.filter)
                                 .takesTouchesAround()
-                                .onSubmit {
-                                    typing = false
-                                    // Typing is silent; finishing the filter says what it found.
-                                    Announcer.say(model.readback, from: model.core.app)
-                                }
                                 .onChange(of: model.filter) { _, text in complete(text) }
                                 .accessibilityAction(named: CompletionWords.show) { showCompletions() }
                                 .onKeyPress(.downArrow) {
@@ -196,6 +191,13 @@ struct TaskListScreen: View {
         of row: TaskListModel.Row, blocks: Bool = false, run: @escaping (LumennaApp.Offered) -> Void
     ) -> AppRowActions<LumennaApp.Offered> {
         AppRowActions(actions: row.actions, doneLeads: !blocks, run: run)
+    }
+
+    /// Done with the filter: typing in it is silent, and finishing it says what it found.
+    private func found() {
+        typing = false
+        // What the last letter typed found, which is still on its way.
+        model.core.app.whenStill { Announcer.say(model.readback, from: model.core.app) }
     }
 
     private func showCompletions() {

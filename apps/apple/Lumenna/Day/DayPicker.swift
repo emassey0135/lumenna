@@ -13,19 +13,13 @@ struct DayPickerScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 // Wraps rather than scrolling sideways at large sizes, as every line here does.
-                TextField(model.label, text: $model.typed, axis: .vertical)
+                TextField(model.label, text: $model.typed.oneLine { model.go() }, axis: .vertical)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityLabel(model.label)
                     // What it takes, said by VoiceOver as the hint and shown beneath for sight.
                     .accessibilityHint(model.hint)
                     .takesTouchesAround()
-                    .onChange(of: model.typed) { _, text in
-                        // Return, which a wrapping field takes as a new line, goes there.
-                        guard text.contains("\n") else { return }
-                        model.typed = text.replacingOccurrences(of: "\n", with: "")
-                        model.go()
-                    }
                 Divider()
                 FormParts.caption(model.hint)
                     .accessibilityHidden(true)

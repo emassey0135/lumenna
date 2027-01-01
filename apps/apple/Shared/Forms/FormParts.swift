@@ -117,6 +117,43 @@ func namedField(_ name: String, text: Binding<String>, example placeholder: Stri
     }
 }
 
+#if os(iOS)
+extension String {
+    /// Its lines joined into one.
+    var onOneLine: String { split(whereSeparator: \.isNewline).joined(separator: " ") }
+}
+
+extension Binding where Value == String {
+    /// The text of one line in a field that wraps (`axis: .vertical`), as every line here does, so that a
+    /// large text size shows all of it. Such a field takes Return as a line break: here it is `returned`
+    /// instead, and a line pasted with breaks in it is joined into one.
+    ///
+    /// Caught as the field gives its text, never in an `onChange`, which is not told of every change: on a
+    /// slow iPhone a Return typed right after the rest was left in the line, and did nothing.
+    func oneLine(returned: @escaping () -> Void) -> Binding<String> {
+        Binding(get: { wrappedValue }, set: { typed in
+            guard typed.contains(where: \.isNewline) else { wrappedValue = typed; return }
+            let before = wrappedValue
+            // A field gives the same text again as it is drawn.
+            guard typed != before else { return }
+            // A break and nothing else, where the caret is or over the whole line selected, which is kept.
+            // Over a part of it, what was pasted could have left the same, and is never thrown away.
+            let rest = typed.filter { !$0.isNewline }
+            let isReturn = rest == before || rest.isEmpty
+            // The field shows the break by now, so the line is set again a turn later for it to be taken
+            // back out.
+            wrappedValue = typed
+            DispatchQueue.main.async {
+                // More typed in the meantime is never lost, nor sent off unfinished.
+                guard wrappedValue == typed else { return }
+                wrappedValue = isReturn ? before : typed.onOneLine
+                if isReturn { returned() }
+            }
+        })
+    }
+}
+#endif
+
 /// A control that names itself on iOS — a toggle, a date picker, a stepper — and needs
 /// `Named` to be named in a macOS form.
 struct Labelled<Control: View>: View {

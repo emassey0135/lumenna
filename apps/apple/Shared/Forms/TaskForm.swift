@@ -257,18 +257,7 @@ struct TaskDetailView: View {
     /// shows all of it, but a Return there saves rather than starting a line.
     @ViewBuilder private var title: some View {
         #if os(iOS)
-        namedField(words["title"], text: Binding(get: { model["title"] }, set: { typed in
-            guard typed.contains(where: \.isNewline) else { model["title"] = typed; return }
-            // Return saves rather than starting a line, and a line pasted with breaks in it
-            // is joined into one. The field shows the break for a moment, so the title is set
-            // again a turn later for it to be taken back out.
-            let returned = typed.filter { !$0.isNewline } == model["title"]
-            model["title"] = typed
-            DispatchQueue.main.async {
-                model["title"] = typed.split(whereSeparator: \.isNewline).joined(separator: " ")
-                if returned { model.save() }
-            }
-        }), axis: .vertical)
+        namedField(words["title"], text: model.binding("title").oneLine { model.save() }, axis: .vertical)
         #elseif os(macOS)
         namedField(words["title"], text: model.binding("title")).onSubmit { model.save() }
         #else

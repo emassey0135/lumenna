@@ -119,18 +119,12 @@ struct PairingScreen: View {
     /// Wraps rather than scrolling sideways, as every entry here does: the code is long. An
     /// empty title, so the name is said once, from its label.
     private var field: some View {
-        TextField("", text: $model.entered, axis: .vertical)
+        TextField("", text: $model.entered.oneLine { model.join() }, axis: .vertical)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .textFieldStyle(.roundedBorder)
             .accessibilityLabel(model.words.theirCode)
             .takesTouchesAround()
-            .onChange(of: model.entered) { _, text in
-                // Return, which a wrapping field takes as a new line, pairs.
-                guard text.contains("\n") else { return }
-                model.entered = text.replacingOccurrences(of: "\n", with: "")
-                model.join()
-            }
     }
 
     /// The system's Paste button: it pastes without the "allow paste" prompt, because the
@@ -138,7 +132,7 @@ struct PairingScreen: View {
     private var paste: some View {
         PasteButton(payloadType: String.self) { strings in
             guard let text = strings.first else { return }
-            DispatchQueue.main.async { model.entered = text }
+            DispatchQueue.main.async { model.entered = text.onOneLine }
         }
         .labelStyle(.titleAndIcon)
         .buttonBorderShape(.roundedRectangle)

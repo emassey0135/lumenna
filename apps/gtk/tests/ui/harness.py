@@ -54,6 +54,7 @@ class Keyboard:
                            "CreateSession", None, "(o)")
         self.session = reply.unpack()[0]
         self._call(self.session, "org.gnome.Mutter.RemoteDesktop.Session", "Start")
+        self.at = None
 
     def _call(self, path, interface, method, args=None, reply=None):
         return self.bus.call_sync("org.gnome.Mutter.RemoteDesktop", path, interface, method, args,
@@ -79,9 +80,17 @@ class Keyboard:
 
     def point(self, x, y):
         """Moves the pointer to a place on the screen: by the corner, since it is told only how far to go."""
+        if self.at is None:
+            # The first move only tells the window that there is a pointer, and nothing is under it until the next.
+            self.nudge(1, 1)
+            pump(1)
         self._notify("NotifyPointerMotionRelative", "(dd)", -10000.0, -10000.0)
         self._notify("NotifyPointerMotionRelative", "(dd)", float(x), float(y))
         self.at = (x, y)
+
+    def nudge(self, across, down):
+        """Moves the pointer a little from where it is."""
+        self._notify("NotifyPointerMotionRelative", "(dd)", float(across), float(down))
 
     def drag(self, x, y):
         """Holds the pointer's button down where it is, goes to a place on the screen, and lets go."""
