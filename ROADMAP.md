@@ -228,6 +228,15 @@ store`), never a "blind store" or a "relay" (Iroh's word). It must be cheap to r
 people. Meanwhile, the sync layer must gain no assumption that makes a hash-addressed,
 opaque-chunk transport hard to add.
 
+**Built on Subduction if a trial holds** (decided 2026-12-31): Ink & Switch's Rust library for storing and syncing
+changes a server cannot read, under ours for the accounts, the keys and what a server allows. A test of an account
+like the one below passed on it: two devices of one account share through it with neither awake at once, and another
+account reads and writes nothing. It gives no promise of a stable format yet. The trial: a large store of Lumenna's,
+on a braille reader with 256 MB, in the browser and over plain HTTPS as a watch needs it. Where it does not hold, a
+simple store of our own, as described here. Automerge Repo, a layer over both, is not used: it is JavaScript's, and
+its Rust counterpart (`samod`) cannot unload a document, save several as one, or see what another process wrote.
+Erasing for good needs care with it: a device that still holds what was erased sends it again.
+
 **Keys.** One `account_key`, 32 random bytes made once, encrypts chunks. The password is
 never the key: changing it would mean re-encrypting every append-only chunk and breaking
 other devices until done. The key is stored in wrappers, each `{kind, salt, kdf params,
@@ -323,13 +332,17 @@ What the web client gains from it:
 
 An always-on peer for someone with no device of their own always on, whose operator still cannot
 read it. One confidential VM serves many people, so its cost is one machine's shared among them:
-about $60 a month for the smallest at list price (December 2026), how many it holds unmeasured.
+$42 to $94 a month for the smallest at list price (December 2026: Phala's with one processor and 2 GB, $42, or two
+and 4 GB, $85; Google's, $94), how many it holds unmeasured.
 Whoever has one, a computer or a small server of their own, needs none of this: `lum daemon` and
 `lum mcp --listen` there do all it would. It comes after the encrypted store, which it keeps its
 state in, and is paid for by the hour while it is built, by the month once the beta opens.
 
-- **What it is**: `lum mcp` in an attested confidential VM (AMD SEV-SNP or Intel TDX, or AWS Nitro
-  Enclaves), its memory unreadable to the operator and the host, its build reproducible (with the
+- **What it runs on** (decided 2026-12-31): dstack, an open-source system for confidential VMs (Apache-2.0, audited,
+  its guest system built reproducibly), on Intel TDX rather than AMD, whose attestation was broken in November 2026 by
+  whoever controls the host. On Google's machines the proof of what was started rests on Google too; on Phala's or a
+  machine of one's own it is Intel's alone. Still to try on real hardware.
+- **What it is**: `lum mcp` in an attested confidential VM, its memory unreadable to the operator and the host, its build reproducible (with the
   Rust toolchain pinned for it) and its measurement published. The person's own app checks the
   attestation before it hands the enclave the key to their store, so only that published code ever
   reads it. It is a device that syncs like any other, and keeps nothing once stopped but what
@@ -345,7 +358,7 @@ state in, and is paid for by the hour while it is built, by the month once the b
   holds; it trusts no hardware, runs no code over the data, and costs little per person, so it is
   what everyone syncs, backs up and joins through. The enclave peer computes (MCP, reminders,
   being awake), costs a running VM shared by everyone on it, and asks the person to trust the
-  attestation chain of AMD, Intel or AWS. It keeps its state in the encrypted store and gets the
+  attestation chain of Intel. It keeps its state in the encrypted store and gets the
   account key only after its attestation checks. Someone who wants nothing in the cloud that can
   read their tasks uses the store and no enclave.
 - **Sign-ins are handed to it as to any device** (2), each only where the person chooses it and only
@@ -380,8 +393,18 @@ state in, and is paid for by the hour while it is built, by the month once the b
     phone or a computer. The events stay, and the same account signed in to again is the same calendars.
 - **To work out, since people share it**: the hardware keeps the operator and the host out, and
   only Lumenna's own code keeps one person's tasks from another's, so each person's store and key
-  want a process of their own; and how a person's key comes back after a restart or a new build,
-  whose measurement differs, without every person having to be there.
+  want a process of their own.
+- **How a person's key comes back after a restart**: to be chosen by what each costs, in money and in trust.
+  - **Without a key manager**: keys are in memory alone. Before a planned restart or a move, the VM hands them to one
+    that proves it runs the same build. After a crash, or for a new build, the store sends the person's devices a
+    silent push, and an app checks the VM and gives the key again; iOS may hold one back, so some wait until they
+    next open Lumenna. No build ever reads a key that an app did not give it. Designed, not tried.
+  - **With dstack's key manager**: a second confidential VM (about $42 a month, or one that Phala runs, its price
+    still to ask) gives the same secret again to any build it is told to allow, and each person's key is kept sealed
+    under it. Nobody waits after a crash or a new build, and the server keeps its certificate (without, a new one each
+    start, of which Let's Encrypt allows few a week). But whoever allows builds could allow one that reads
+    everyone's keys: with the rule in a public contract that is seen, not prevented, and the secret leaking would
+    open every key kept under it.
 
 ### The subscription
 
