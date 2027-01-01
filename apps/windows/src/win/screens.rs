@@ -124,10 +124,6 @@ impl Screen {
     pub fn complete(&self, text: String, cursor: u32, syntax: Syntax) -> Result<Completions, LumennaError> {
         self.app.complete(text, cursor, syntax)
     }
-
-    pub fn serve_commands(&self, app: String, device_name: String) {
-        self.app.serve_commands(app, device_name);
-    }
 }
 
 /// Opens a window beside the others, on `place`.

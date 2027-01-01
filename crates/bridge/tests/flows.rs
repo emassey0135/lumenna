@@ -2098,9 +2098,9 @@ fn a_reminder_due_opens_what_it_is_about_and_stays_due() {
     app.send(Event::Settings(SettingsEvent::Set { key: "briefing".to_owned(), value: "08:55".to_owned() }));
     let tz = jiff::tz::TimeZone::system();
     let tomorrow = jiff::ZonedDateTime::now().date().tomorrow().unwrap();
-    let now = tomorrow.at(8, 56, 0, 0).to_zoned_datetime(tz).unwrap().timestamp().to_string();
-    let since = jiff::Timestamp::now().to_string();
-    app.send(Event::Due(lumenna_app::DueEvent::Look { since, now: Some(now) }));
+    // Since just before: today's briefing may be to come too.
+    let moment = |minute| tomorrow.at(8, minute, 0, 0).to_zoned_datetime(tz.clone()).unwrap().timestamp().to_string();
+    app.send(Event::Due(lumenna_app::DueEvent::Look { since: moment(50), now: Some(moment(56)) }));
     let due = app.view().due;
     let of = |kind: &str| due.iter().find(|due| due.firings[0].kind == kind).unwrap_or_else(|| panic!("{kind}: {due:?}"));
     assert!(due.iter().all(|due| due.opens), "{due:?}");

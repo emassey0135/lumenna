@@ -1338,6 +1338,10 @@ fn a_block_over_a_day_long_is_refused_on_its_form() {
 
 #[test]
 fn last_nights_block_is_on_today_and_enter_edits_it() {
+    // The longest block there is, begun in yesterday's last minute, is over in today's.
+    while jiff::ZonedDateTime::now().datetime().time() >= jiff::civil::time(23, 58, 0, 0) {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
     let mut flow = Flow::start();
     let yesterday = jiff::ZonedDateTime::now().date().yesterday().expect("a day before");
     let night = lumenna_records::NewBlock {

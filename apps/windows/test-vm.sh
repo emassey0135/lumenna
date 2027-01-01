@@ -2,7 +2,7 @@
 # The Windows app's UI tests in a Parallels VM of their own: run in the Windows in use they take its
 # foreground. No window, no sound; the VM goes back to its clean snapshot before each run.
 #
-#   apps/windows/test-vm.sh                everything
+#   apps/windows/test-vm.sh                everything, and clippy as CI runs it
 #   apps/windows/test-vm.sh a_test_name    what a test's name holds, as `cargo test` filters
 #
 # This Mac's working tree, uncommitted changes and all, is built in the main Windows VM ($BUILD_VM),
@@ -57,6 +57,9 @@ shared='\\Mac\Home'${PWD#"$HOME"}
 shared=${shared//\//\\}
 # The repository itself: a worktree's own .git names it by a path the VM does not have.
 from='//Mac/Home'$(cd "$(git rev-parse --git-common-dir)" && pwd | sed "s|^$HOME||")
+# A whole run is held to what CI is, which nothing on a Mac can say of this app.
+lint='rem'
+[ -n "$filter" ] || lint='cargo clippy -q -p lumenna-windows --all-targets -- -D warnings || exit /b 1'
 sed 's/$/\r/' > "$work/build.cmd" <<EOF
 @echo off
 echo started
@@ -68,6 +71,7 @@ cd /d $guest || exit /b 1
 git -c safe.directory=* fetch -q --no-tags --depth 1 "$from" refs/lumenna/windows-vm || exit /b 1
 git -c core.longpaths=true checkout -q -f --detach FETCH_HEAD || exit /b 1
 cargo build -q -p lumenna-cli --bin lum || exit /b 1
+$lint
 cargo test -p lumenna-windows --test ui --no-run --message-format=json-render-diagnostics > target\\ui-tests.json || exit /b 1
 copy /y target\\ui-tests.json "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
 copy /y target\\debug\\lum.exe "$shared\\target\\windows-vm\\payload" > nul || exit /b 1
