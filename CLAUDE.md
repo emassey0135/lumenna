@@ -136,7 +136,7 @@ crosses the FFI.
   answer `lum import --column` and RPC's `columns` take, and nothing is written before the last.
 - **A calendar's file is neither** (`import::ics`, the host's `events.rs`): an event is told by a source
   that is not read-only (`"file"`), known by its `UID`, so the person changes the block as they like and
-  one sent again after a change updates it; one called off goes to the trash, one day of a repeating
+  one sent again after a change updates it, its notes beside what the person added to them; one called off goes to the trash, one day of a repeating
   event changes that day, and the person's own block come back is left alone. Taken in, it is the
   person's change, one undo (`Store::taking_in`, then `apply_recorded`).
 - **A calendar followed is a record and a place** (`core::calendars`, `records::calendars`, `Place::Calendar`,

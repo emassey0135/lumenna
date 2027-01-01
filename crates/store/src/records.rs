@@ -49,6 +49,11 @@ pub(crate) trait Record: Sized {
         None
     }
 
+    /// What its source says, where it came from somewhere else.
+    fn external(&self) -> Option<&ExternalRef> {
+        None
+    }
+
     /// The root key holding this kind of record.
     const COLLECTION: &'static str;
 
@@ -319,6 +324,10 @@ impl Record for Task {
 
     fn text(&self) -> Option<(&str, &str)> {
         (!lumenna_core::external::holds(self.external.as_ref(), "notes")).then_some(("notes", &self.notes))
+    }
+
+    fn external(&self) -> Option<&ExternalRef> {
+        self.external.as_ref()
     }
 
     fn key(&self) -> TaskId {
@@ -728,6 +737,10 @@ impl Record for BlockSeries {
 
     fn text(&self) -> Option<(&str, &str)> {
         (!lumenna_core::external::holds(self.external.as_ref(), "notes")).then_some(("notes", &self.notes))
+    }
+
+    fn external(&self) -> Option<&ExternalRef> {
+        self.external.as_ref()
     }
 
     fn key(&self) -> SeriesId {

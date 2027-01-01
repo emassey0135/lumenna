@@ -165,7 +165,8 @@ pub struct ExternalRef {
     /// separate project.
     pub read_only: bool,
     /// What the source said of each field it says anything of, when it was last asked: a short hash
-    /// by the field's name. The rest of the record is the person's ([`crate::external`]).
+    /// by the field's name, and notes the person may change too whole. The rest of the record is the
+    /// person's ([`crate::external`]).
     pub said: std::collections::BTreeMap<String, String>,
     /// Whether it is in the trash because the source no longer has it, rather than by the person's
     /// doing: a source that has it again brings it back.

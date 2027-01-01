@@ -236,6 +236,8 @@ pub struct Doc {
     revive: BTreeMap<(String, String), Raw>,
     /// Whether every device follows a text kept by words ([`Documents::note_devices`]).
     by_word: bool,
+    /// The changes made alike, for finding what a source has said of a text ([`Doc::told`]).
+    alike: Followers,
 }
 
 impl Doc {
@@ -271,7 +273,7 @@ impl Doc {
         }
         doc.commit_with(CommitOptions::default().with_time(0).with_message("genesis"));
         write_as(&mut doc, ActorId::random());
-        Self { id, doc, revive: BTreeMap::new(), by_word: true }
+        Self { id, doc, revive: BTreeMap::new(), by_word: true, alike: Followers::default() }
     }
 
     /// Brings in `core`'s deterministic changes after the genesis, where they are not already
@@ -377,7 +379,7 @@ impl Doc {
     ///
     /// If the bytes are not a valid Automerge document.
     pub fn load(id: DocId, bytes: &[u8]) -> Result<Self> {
-        Ok(Self { id, doc: AutoCommit::load(bytes)?, revive: BTreeMap::new(), by_word: true })
+        Ok(Self { id, doc: AutoCommit::load(bytes)?, revive: BTreeMap::new(), by_word: true, alike: Followers::default() })
     }
 
     /// Which document this is.
@@ -445,7 +447,7 @@ impl Doc {
     pub fn fork(&mut self) -> Self {
         let mut doc = self.doc.fork();
         write_as(&mut doc, automerge::ActorId::random());
-        Self { id: self.id, doc, revive: BTreeMap::new(), by_word: self.by_word }
+        Self { id: self.id, doc, revive: BTreeMap::new(), by_word: self.by_word, alike: Followers::default() }
     }
 
     fn check_domain(&self, domain: Domain) -> Result<()> {
@@ -534,6 +536,7 @@ impl Doc {
         };
         if let Some((field, _)) = record.text() {
             self.text_from_value(R::COLLECTION, &key, &obj, field)?;
+            self.retell(&obj, record, before)?;
         }
         let mut writer = Writer::new(&mut self.doc, obj).by_word(self.by_word);
         record.write(&mut writer, was.as_ref().or(before))
@@ -646,12 +649,178 @@ impl Doc {
         Ok(())
     }
 
+    /// Puts what the source of `record` now says of its text into that of the record at `map`, where that
+    /// is not what it said of it `before` ([`tell`](Self::tell)), and the edit changes the text at all.
+    fn retell<R: Record>(&mut self, map: &ObjId, record: &R, before: Option<&R>) -> Result<bool> {
+        let Some(before) = before else { return Ok(false) };
+        let Some(now) = lumenna_core::external::retold(before.external(), record.external()) else { return Ok(false) };
+        match (before.text(), record.text()) {
+            (Some((_, had)), Some((field, has))) => {
+                let Some(was) = self.given(before)? else { return Ok(false) };
+                let Some((Value::Object(ObjType::Text), text)) = self.doc.get(map, field)? else { return Ok(false) };
+                let stood = self.doc.text(&text)?;
+                let told = self.tell(map, field, &was, now)?;
+                // Said though nothing changes, since what its source says next follows on from it; but where
+                // the person had made the change already, what they wrote and what was told are both there.
+                if told && had == has {
+                    crate::texts::write(&mut self.doc, &text, &stood, self.by_word)?;
+                }
+                Ok(told)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// What its source last said the text of `record` is. Where a build before this kept only a hash of
+    /// it, whatever that text has been here that matches, if any.
+    fn given<R: Record>(&mut self, record: &R) -> Result<Option<String>> {
+        let external = record.external();
+        if let Some(said) = lumenna_core::external::notes_of(external) {
+            return Ok(Some(said.to_owned()));
+        }
+        // One of the person's own, or whose source says nothing of it.
+        if !external.is_some_and(|external| external.said.contains_key("notes")) {
+            return Ok(None);
+        }
+        let gave = |text: &str| lumenna_core::external::gave_notes(external, text);
+        let Some((field, had)) = record.text() else { return Ok(None) };
+        if gave(had) {
+            return Ok(Some(had.to_owned()));
+        }
+        let Some(text) = self.text_of::<R>(&record.key(), field) else { return Ok(None) };
+        let (ObjId::Id(counter, actor, _), Some(root)) = (&text, self.doc.hash_for_opid(&text)) else { return Ok(None) };
+        let of_it = automerge::legacy::ObjectId::Id(automerge::legacy::OpId(*counter, actor.clone()));
+        let later = self.doc.get_changes(&[root]).into_iter().rev();
+        let changed = later.filter(|change| change.decode().operations.iter().any(|op| op.obj == of_it)).map(|change| change.hash());
+        for at in changed.chain([root]) {
+            let said = self.doc.text_at(&text, [at])?;
+            if gave(&said) {
+                return Ok(Some(said));
+            }
+        }
+        Ok(None)
+    }
+
+    /// What the text of `after` is once its source, which said `was` of it in `before`, is taken in beside
+    /// what the person did to it, worked out in this document, a fork to be let go of. `from` is the record
+    /// as it stands, where it goes into this document from another year's.
+    fn text_once_told<R: Record>(&mut self, after: &R, before: &R, now: &str, was: Option<&str>, from: Option<&Raw>) -> Result<Option<String>> {
+        let Some((field, had)) = before.text() else { return Ok(None) };
+        let Some(was) = was else {
+            // Nobody can say what of it is the person's, so all of it stays.
+            return Ok(Some([had, now].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n")));
+        };
+        if had == was || had == now {
+            return Ok(Some(now.to_owned()));
+        }
+        let key = R::key_string(&after.key());
+        let collection = self.collection_for_write(R::COLLECTION)?;
+        if let Some(raw) = from {
+            self.write_whole(R::COLLECTION, &collection, &key, raw, Some((field, was)))?;
+        }
+        if let Some((Value::Object(ObjType::Map), map)) = self.doc.get(&collection, key.as_str())?
+            && self.tell(&map, field, was, now)?
+            && let Some((Value::Object(ObjType::Text), text)) = self.doc.get(&map, field)?
+        {
+            return Ok(Some(self.doc.text(&text)?));
+        }
+        Ok(Some(crate::texts::edited(was, had.to_owned(), now)?))
+    }
+
+    /// Puts `now` into the text at `field` of `map` as what its source says, which said `was` of it: by
+    /// changes every device makes alike, so that two that each hear of it apart put it in once, and beside
+    /// what a person did there. False, and nothing done, where what the source said before is not known
+    /// here to have been put in so.
+    ///
+    /// Each thing a source says is a change on the one before, so a word it goes on saying is the same word
+    /// still: one the person took out stays out. Where devices were told otherwise apart, what `was` said
+    /// is first left alone. **Frozen**, as [`Alike`] is.
+    fn tell(&mut self, map: &ObjId, field: &str, was: &str, now: &str) -> Result<bool> {
+        let Some(told) = self.told(map, field)? else { return Ok(false) };
+        let Some(last) = told.settled(self, was)? else { return Ok(false) };
+        told.say(self, &last, now, None)?;
+        Ok(true)
+    }
+
+    /// Everything the source of the text at `field` of `map` has said of it, where that began with what its
+    /// source said.
+    fn told(&mut self, map: &ObjId, field: &str) -> Result<Option<Told>> {
+        let Some((Value::Object(ObjType::Text), text)) = self.doc.get(map, field)? else { return Ok(None) };
+        let Some(root) = self.doc.hash_for_opid(&text) else { return Ok(None) };
+        if self.doc.get_change_by_hash(&root).is_none_or(|made| made.timestamp() != 0) {
+            return Ok(None);
+        }
+        let first = self.doc.text_at(&text, [root])?;
+        let mut told = Told { doc: self.id, text, by_word: self.by_word, every: [(root, first)].into(), last: vec![root] };
+        self.alike.follow(&mut self.doc);
+        let mut from = vec![root];
+        while let Some(on) = from.pop() {
+            for change in self.alike.of.get(&on).into_iter().flatten() {
+                if told.every.contains_key(&change.hash) || !change.on.iter().all(|on| told.every.contains_key(on)) {
+                    continue;
+                }
+                let says = self.doc.text_at(&told.text, [change.hash])?;
+                if [false, true].iter().any(|by_word| change.by == told.actor(&change.on, *by_word, &says)) {
+                    told.last.retain(|last| !change.on.contains(last));
+                    told.last.push(change.hash);
+                    told.every.insert(change.hash, says);
+                    from.push(change.hash);
+                }
+            }
+        }
+        Ok(Some(told))
+    }
+
+    /// Where what has arrived since `before` has a source say one thing beside another, as two devices that
+    /// each had it from there at another time leave it, leaves alone what it said last, as each record has it.
+    /// Every device does so alike.
+    pub(crate) fn settle_arrived(&mut self, before: &[ChangeHash]) -> Result<()> {
+        use automerge::legacy::{Key, ObjectId};
+        let notes_said = lumenna_core::external::NOTES_SAID;
+        let mut said = std::collections::BTreeSet::new();
+        for change in self.doc.get_changes(before) {
+            for op in change.decode().operations {
+                if let (ObjectId::Id(id), Key::Map(key)) = (op.obj, op.key)
+                    && key == notes_said
+                {
+                    said.insert((id.0, id.1));
+                }
+            }
+        }
+        if said.is_empty() {
+            return Ok(());
+        }
+        for name in [Task::COLLECTION, BlockSeries::COLLECTION] {
+            let Some(collection) = self.collection_for_read(name) else { continue };
+            let keys: Vec<String> = self.doc.keys(&collection).filter(|key| is_from_elsewhere(key)).collect();
+            for key in keys {
+                let Some((_, map)) = self.doc.get(&collection, key.as_str())? else { continue };
+                let Some((_, external)) = self.doc.get(&map, "external")? else { continue };
+                let Some((_, ObjId::Id(counter, actor, _))) = self.doc.get(&external, "said")? else { continue };
+                if !said.contains(&(counter, actor)) {
+                    continue;
+                }
+                let Some(record) = Reader::new(&self.doc, collection.clone()).map(&key) else { continue };
+                let Some(was) = record.map("external").and_then(|external| external.map("said")?.string(notes_said)) else { continue };
+                if let Some(told) = self.told(&map, "notes")? {
+                    told.settled(self, &was)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// What the text at `field` of the record `key` was made with, if it has one.
     fn text_began<R: Record>(&self, key: &R::Key, field: &str) -> Option<String> {
+        first_of(&self.doc, &self.text_of::<R>(key, field)?)
+    }
+
+    /// The text at `field` of the record `key`.
+    fn text_of<R: Record>(&self, key: &R::Key, field: &str) -> Option<ObjId> {
         let collection = self.collection_for_read(R::COLLECTION)?;
         let (_, map) = self.doc.get(&collection, R::key_string(key)).ok()??;
         match self.doc.get(&map, field).ok()?? {
-            (Value::Object(ObjType::Text), text) => first_of(&self.doc, &text),
+            (Value::Object(ObjType::Text), text) => Some(text),
             _ => None,
         }
     }
@@ -1393,7 +1562,11 @@ impl Documents {
             Some(was) if was.start_date.year() != year => {
                 let from = was.start_date.year();
                 let raw = self.blocks(from).raw::<BlockSeries>(&was.id);
-                let began = was.text().and_then(|(field, _)| self.blocks(from).text_began::<BlockSeries>(&was.id, field));
+                // With what its source said, where what it says next is to go in beside what the person did.
+                let began = match self.blocks(from).given(was)? {
+                    Some(said) => Some(said),
+                    None => was.text().and_then(|(field, _)| self.blocks(from).text_began::<BlockSeries>(&was.id, field)),
+                };
                 self.blocks(from).purge::<BlockSeries>(&was.id)?;
                 match raw {
                     Some(raw) => self.blocks(year).put_moved(&raw, s, was, began.as_deref())?,
@@ -1585,6 +1758,40 @@ impl Documents {
         Ok(())
     }
 
+    /// Has the notes of each record of `edit`, which takes in what a source says, be what they are once
+    /// that is put in beside what the person did to them, rather than the source's alone.
+    pub(crate) fn beside_the_persons(&mut self, edit: &mut Edit) -> Result<()> {
+        use lumenna_core::external::retold;
+        // One fork of each document for them all: each costs as much as the document is long.
+        let mut forks: BTreeMap<DocId, Doc> = BTreeMap::new();
+        for change in &mut edit.changes {
+            match change {
+                Change::Task(t) => {
+                    let (Some(before), Some(after)) = (&t.before, &mut t.after) else { continue };
+                    let Some(now) = retold(before.external.as_ref(), after.external.as_ref()) else { continue };
+                    let was = self.core.given(before)?;
+                    let fork = forks.entry(DocId::Core).or_insert_with(|| self.core.fork());
+                    if let Some(notes) = fork.text_once_told(after, before, now, was.as_deref(), None)? {
+                        after.notes = notes;
+                    }
+                }
+                Change::Series(t) => {
+                    let (Some(before), Some(after)) = (&t.before, &mut t.after) else { continue };
+                    let Some(now) = retold(before.external.as_ref(), after.external.as_ref()) else { continue };
+                    let (from, to) = (before.start_date.year(), after.start_date.year());
+                    let was = self.blocks(from).given(before)?;
+                    let raw = if from == to { None } else { self.blocks(from).raw::<BlockSeries>(&before.id) };
+                    let fork = forks.entry(DocId::Blocks(to)).or_insert_with(|| self.blocks(to).fork());
+                    if let Some(notes) = fork.text_once_told(after, before, now, was.as_deref(), raw.as_ref())? {
+                        after.notes = notes;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     fn apply_change(&mut self, change: &Change) -> Result<()> {
         match change {
             Change::Task(t) => match (&t.before, &t.after) {
@@ -1736,7 +1943,7 @@ impl Doc {
             fresh.ensure_schema()?;
             return Ok(fresh);
         }
-        Ok(Self { id: self.id, doc: self.doc.fork_at(&known)?, revive: BTreeMap::new(), by_word: self.by_word })
+        Ok(Self { id: self.id, doc: self.doc.fork_at(&known)?, revive: BTreeMap::new(), by_word: self.by_word, alike: Followers::default() })
     }
 
     /// Writes everything this document holds now into `to`, a document of the same kind begun
@@ -1746,14 +1953,20 @@ impl Doc {
     /// across as they stand.
     ///
     /// The maps of records from somewhere else are made first, as every device makes them, so that
-    /// what is written is one change on them all.
+    /// what is written is one change on them all; and the notes a source gave that the person may change
+    /// too, so that what it gives next is put in there alike ([`tell`](Self::tell)).
     pub(crate) fn copy_into(&mut self, to: &mut Self, keep: Keep<'_>) -> Result<()> {
         let mut from_elsewhere = Vec::new();
         for collection in FROM_ELSEWHERE.iter().chain(&[BlockSeries::COLLECTION]) {
             let entries = self.entries(collection).unwrap_or_default().into_iter();
-            from_elsewhere.extend(entries.filter(|(key, raw)| is_from_elsewhere(key) && keep(collection, key, raw)).map(|(key, _)| (*collection, key, None)));
+            from_elsewhere.extend(entries.filter(|(key, raw)| is_from_elsewhere(key) && keep(collection, key, raw)).map(|(key, raw)| {
+                let said = raw.at("external").and_then(|external| external.at("said")).and_then(|said| said.text_at(lumenna_core::external::NOTES_SAID));
+                let text = said.filter(|_| matches!(raw.at("notes"), Some(Raw::Text(_)))).map(ToOwned::to_owned);
+                (*collection, key, text)
+            }));
         }
-        to.make_all_alike(&from_elsewhere)?;
+        let begun: Vec<MadeNew<'_>> = from_elsewhere.iter().map(|(collection, key, text)| (*collection, key.clone(), text.as_deref().map(|says| ("notes", says)))).collect();
+        to.make_all_alike(&begun)?;
         to.take_gone(self.gone())?;
         for root in self.doc.keys(ROOT) {
             if GENERATION_KEYS.contains(&root.as_str()) {
@@ -1971,6 +2184,83 @@ fn begin_text(state: &mut AutoCommit, name: &str, map: &ObjId, field: &str, says
     committed(state)
 }
 
+/// The changes of a document made at time zero, as all made alike are, by each change they are made on.
+#[derive(Default)]
+struct Followers {
+    /// How far into the document these are of.
+    heads: Vec<ChangeHash>,
+    of: BTreeMap<ChangeHash, Vec<std::sync::Arc<Follower>>>,
+}
+
+struct Follower {
+    hash: ChangeHash,
+    on: Vec<ChangeHash>,
+    by: ActorId,
+}
+
+impl Followers {
+    /// Takes in what `doc` has come to since this was last asked for.
+    fn follow(&mut self, doc: &mut AutoCommit) {
+        let heads = doc.get_heads();
+        if heads == self.heads {
+            return;
+        }
+        for change in doc.get_changes_meta(&self.heads) {
+            if change.timestamp == 0 {
+                let follower = std::sync::Arc::new(Follower { hash: change.hash, on: change.deps, by: change.actor.into_owned() });
+                for on in &follower.on {
+                    self.of.entry(*on).or_default().push(follower.clone());
+                }
+            }
+        }
+        self.heads = heads;
+    }
+}
+
+/// What the source of a text has said of it ([`Doc::tell`]).
+struct Told {
+    doc: DocId,
+    text: ObjId,
+    by_word: bool,
+    /// Each of its changes, and what the text says at it.
+    every: BTreeMap<ChangeHash, String>,
+    /// Those none of the others follows.
+    last: Vec<ChangeHash>,
+}
+
+impl Told {
+    /// Who makes the change `on` those that has the text say `says`.
+    fn actor(&self, on: &[ChangeHash], by_word: bool, says: &str) -> ActorId {
+        let mut on: Vec<String> = on.iter().map(ToString::to_string).collect();
+        on.sort_unstable();
+        actor_named(&format!("lumenna-told\0{}\0{}\0{}\0{by_word}\0{says}", self.doc.name(), self.text, on.join(" ")))
+    }
+
+    /// The last of them where they say `was` between them, or a change on them all that leaves that alone.
+    /// None where it never said so.
+    fn settled(&self, doc: &mut Doc, was: &str) -> Result<Option<Vec<ChangeHash>>> {
+        if doc.doc.text_at(&self.text, &self.last)? == was {
+            return Ok(Some(self.last.clone()));
+        }
+        let Some((of, _)) = self.every.iter().find(|(_, says)| *says == was) else { return Ok(None) };
+        Ok(Some(vec![self.say(doc, &self.last, was, Some(*of))?]))
+    }
+
+    /// Has the text say `says` by a change on `on` alone, and gives it: with the very words of `of`, one of
+    /// those `on` follows that says it, if any.
+    fn say(&self, doc: &mut Doc, on: &[ChangeHash], says: &str, of: Option<ChangeHash>) -> Result<ChangeHash> {
+        let mut state = doc.doc.fork_at(on)?;
+        write_as(&mut state, self.actor(on, self.by_word, says));
+        match of {
+            Some(of) => crate::texts::leave(&mut state, &self.text, &[of])?,
+            None => crate::texts::write(&mut state, &self.text, says, self.by_word)?,
+        }
+        let (hash, bytes) = committed(&mut state)?;
+        doc.doc.load_incremental(&bytes)?;
+        Ok(hash)
+    }
+}
+
 /// What the text `obj` of `doc` was made with.
 fn first_of(doc: &AutoCommit, obj: &ObjId) -> Option<String> {
     doc.text_at(obj, [doc.hash_for_opid(obj)?]).ok()
@@ -2179,7 +2469,11 @@ impl<'a> Maker<'a> {
         let mut values: Vec<(String, bool)> = Vec::new();
         let mut was = String::new();
         let mut first = None;
-        let mut state = self.base(doc, &target)?;
+        let rebuilt = match self.rebuild {
+            Some(rebuild) => self.stood(doc, rebuild)?.object_type(&target).is_ok(),
+            None => false,
+        };
+        let mut state = self.value_base(doc, &target)?;
         // Or as the newer one was made, which every device finds alike.
         let by_word = crate::texts::has_words(&state, &target);
         let (mut was_by_word, mut now_by_word) = (by_word, by_word);
@@ -2200,7 +2494,7 @@ impl<'a> Maker<'a> {
             // What such a text began with is no edit of this device's, and all it had after is to be
             // written there.
             let same = begun.as_ref().map_or(mine == target, |(id, _)| *id == target);
-            if same && let Some(made) = at.doc.hash_for_opid(&mine) {
+            if same && !rebuilt && let Some(made) = at.doc.hash_for_opid(&mine) {
                 let since = self.within.iter().any(|([_, after], _)| after.contains(&made));
                 first = Some((at.doc.text_at(&mine, [made])?, since));
             }
@@ -2857,10 +3151,15 @@ impl Raw {
         }
     }
 
+    /// What is at `field` of a map, if it is one and has it.
+    fn at(&self, field: &str) -> Option<&Self> {
+        let Self::Map(fields) = self else { return None };
+        fields.iter().find(|(key, _)| key == field).map(|(_, value)| value)
+    }
+
     /// The text at `field` of a map, if it is one and has it.
     pub(crate) fn text_at(&self, field: &str) -> Option<&str> {
-        let Self::Map(fields) = self else { return None };
-        match &fields.iter().find(|(key, _)| key == field)?.1 {
+        match self.at(field)? {
             Self::Scalar(automerge::ScalarValue::Str(text)) => Some(text.as_str()),
             Self::Text(text) => Some(text.says.as_str()),
             _ => None,

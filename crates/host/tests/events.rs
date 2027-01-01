@@ -73,6 +73,22 @@ fn an_invitation_sent_again_changes_what_it_changed_and_leaves_what_the_person_d
 }
 
 #[test]
+fn notes_added_to_an_invitation_stay_when_it_is_sent_again_with_others_and_one_undo_takes_those_back() {
+    let (_directory, lumenna) = open();
+    let sent = |notes: &str| file(&event("a@b", "Review", &format!("{AT_NINE}\r\nDESCRIPTION:{notes}")));
+    take(&lumenna, &sent("Bring the plan."));
+    let id = lumenna.list_blocks().unwrap().rows[0].id.split('@').next().unwrap().to_owned();
+    let mine = lumenna_host::BlockEdit { notes: Some("Bring the plan. Ask about May.".to_owned()), ..Default::default() };
+    lumenna.edit_block(&id, mine, lumenna_host::BlockScope::Series).unwrap();
+    let notes = || lumenna.show_block(&id).unwrap().notes;
+    assert_eq!(asked(&lumenna, &sent("Bring the new plan.")).0, "Update Review?");
+    take(&lumenna, &sent("Bring the new plan."));
+    assert_eq!(notes(), "Bring the new plan. Ask about May.");
+    lumenna.undo().unwrap();
+    assert_eq!(notes(), "Bring the plan. Ask about May.");
+}
+
+#[test]
 fn an_event_called_off_goes_to_the_trash_and_comes_back_if_it_is_on_again() {
     let (_directory, lumenna) = open();
     let on = file(&event("a@b", "Review", AT_NINE));

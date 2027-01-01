@@ -1105,7 +1105,7 @@ impl Store {
                     let doc = docs.get_mut(id);
                     let before = doc.heads();
                     doc.receive_sync_message(state, bytes)?;
-                    Ok(doc.heads() != before)
+                    settled(doc, &before)
                 })
             }
             Route::Staging => {
@@ -1160,7 +1160,10 @@ impl Store {
             if self.generation.as_deref() == Some(generation.as_str()) {
                 self.write(|docs| {
                     for doc in staging.docs.iter_mut() {
-                        docs.get_mut(doc.id()).merge(doc)?;
+                        let here = docs.get_mut(doc.id());
+                        let before = here.heads();
+                        here.merge(doc)?;
+                        settled(here, &before)?;
                     }
                     Ok(())
                 })?;
@@ -1383,7 +1386,7 @@ impl Store {
             for next in next {
                 let fetched = next(&self.snapshot().0);
                 let anew = erased.contains(&format!("calendars/{}", fetched.source.id));
-                let edit = self.as_taken_in(&fetched, anew, now);
+                let edit = self.as_taken_in(&fetched, anew, now)?;
                 self.docs.apply(&edit)?;
                 taken.changes.extend(edit.changes);
             }
@@ -1486,12 +1489,12 @@ impl Store {
         self.refresh()?;
         // A block is found whichever year it was last in.
         self.load_all_years()?;
-        Ok(self.as_taken_in(fetched, false, now))
+        self.as_taken_in(fetched, false, now)
     }
 
     /// The edit taking `fetched` in is, whatever its source had that was erased here staying so, but
     /// where the person has asked for that source `anew`: it was erased with everything it gave.
-    fn as_taken_in(&mut self, fetched: &lumenna_core::external::Fetched, anew: bool, now: jiff::Timestamp) -> lumenna_core::edit::Edit {
+    fn as_taken_in(&mut self, fetched: &lumenna_core::external::Fetched, anew: bool, now: jiff::Timestamp) -> Result<lumenna_core::edit::Edit> {
         let (snapshot, _) = self.snapshot();
         let erased = if anew { crate::generation::Erased::new() } else { crate::generation::erased(&self.docs) };
         let erased: std::collections::BTreeSet<&str> = erased.iter().filter_map(|name| Some(name.split_once('/')?.1)).collect();
@@ -1501,7 +1504,9 @@ impl Store {
                 purged.insert(id);
             }
         }
-        lumenna_core::external::take_in(&snapshot, fetched, &purged, now)
+        let mut edit = lumenna_core::external::take_in(&snapshot, fetched, &purged, now);
+        self.docs.beside_the_persons(&mut edit)?;
+        Ok(edit)
     }
 
     /// Applies an [`Edit`] and persists it.
@@ -1670,7 +1675,7 @@ impl Store {
             for change in changes {
                 doc.load_incremental(change)?;
             }
-            Ok(doc.heads() != before)
+            settled(doc, &before)
         })
     }
 
@@ -1818,6 +1823,16 @@ fn tally_from_disk(db: &Db, core: &mut Doc) -> Option<crate::postponed::Postpone
     let (build, saved, bytes) = db.hydrated(POSTPONED).ok()??;
     let tally = crate::postponed::Postponed::decode(&bytes)?;
     (build == HYDRATION_BUILD && tally.heads() == saved && saved.iter().all(|head| core.has_change(head))).then_some(tally)
+}
+
+/// Whether anything has come to `doc` since it was at `before`, from another device, once what that leaves
+/// beside what was here is put right.
+fn settled(doc: &mut crate::doc::Doc, before: &[ChangeHash]) -> Result<bool> {
+    if doc.heads() == before {
+        return Ok(false);
+    }
+    doc.settle_arrived(before)?;
+    Ok(true)
 }
 
 #[cfg(test)]

@@ -115,10 +115,31 @@ pub(crate) fn write<T: Transactable>(tx: &mut T, obj: &ObjId, now: &str, by_word
     }
     let (was, at) = stands(tx, obj);
     let (was, now) = (cut(&was, at.into_iter()), words(now));
+    take(tx, obj, &was, &steps(&was, &now))
+}
+
+/// Makes the text at `obj` hold what it held at `heads`, one way it stood among those it has been merged
+/// from, and nothing else: each piece of that kept where it is still there and put in again where it is
+/// not. By the pieces themselves and never by what they say: of two that say the same, devices that
+/// each kept another would between them take both out.
+pub(crate) fn leave<T: Transactable + ReadDoc>(tx: &mut T, obj: &ObjId, heads: &[ChangeHash]) -> Result<()> {
+    let pieces = |values: Vec<(Value<'_>, ObjId)>| -> Vec<(String, ObjId)> {
+        values.into_iter().map(|(value, id)| (value.as_str().unwrap_or("\u{fffc}").to_owned(), id)).collect()
+    };
+    let (was, now) = (pieces(tx.values(obj).collect()), pieces(tx.values_at(obj, heads).collect()));
+    let at: std::collections::BTreeMap<&ObjId, usize> = now.iter().enumerate().map(|(at, (_, id))| (id, at)).collect();
+    let kept = was.iter().enumerate().filter_map(|(i, (_, id))| Some((i, *at.get(id)?))).collect();
+    let (was, now): (Vec<&str>, Vec<&str>) = (was.iter().map(|(says, _)| says.as_str()).collect(), now.iter().map(|(says, _)| says.as_str()).collect());
+    let steps = between(&was, &now, kept);
+    take(tx, obj, &was, &steps)
+}
+
+/// Takes `steps` from what the text at `obj` holds, `was`.
+fn take<T: Transactable>(tx: &mut T, obj: &ObjId, was: &[&str], steps: &[Step<'_>]) -> Result<()> {
     let encoding = tx.text_encoding();
     let mut at: usize = was.iter().map(|word| width(encoding, word)).sum();
     // From the end, so what is still to be changed stays where it was.
-    for step in steps(&was, &now).into_iter().rev() {
+    for step in steps.iter().rev() {
         match step {
             Step::Keep(word) => at -= width(encoding, word),
             Step::Take(word) => {
@@ -128,7 +149,7 @@ pub(crate) fn write<T: Transactable>(tx: &mut T, obj: &ObjId, now: &str, by_word
             }
             Step::Put(put) => {
                 let mut to = at;
-                for word in put {
+                for word in *put {
                     tx.insert(obj, to, *word)?;
                     to += width(encoding, word);
                 }
@@ -165,8 +186,16 @@ fn steps<'a>(was: &'a [&'a str], now: &'a [&'a str]) -> Vec<Step<'a>> {
     let after = was[before..].iter().rev().zip(now[before..].iter().rev()).take_while(|(a, b)| a == b).count();
     let (old, new) = (&was[before..was.len() - after], &now[before..now.len() - after]);
     let mut steps: Vec<Step<'a>> = was[..before].iter().map(|word| Step::Keep(word)).collect();
+    steps.extend(between(old, new, kept(old, new)));
+    steps.extend(was[was.len() - after..].iter().map(|word| Step::Keep(word)));
+    steps
+}
+
+/// From `old` to `new`, keeping the words of `old` that `kept` has, each with where it is in `new`.
+fn between<'a>(old: &'a [&'a str], new: &'a [&'a str], kept: Vec<(usize, usize)>) -> Vec<Step<'a>> {
+    let mut steps = Vec::new();
     let (mut i, mut j) = (0, 0);
-    for (kept, there) in kept(old, new).into_iter().map(|(i, j)| (i, Some(j))).chain([(old.len(), None)]) {
+    for (kept, there) in kept.into_iter().map(|(i, j)| (i, Some(j))).chain([(old.len(), None)]) {
         steps.extend(old[i..kept].iter().map(|word| Step::Take(word)));
         let put = &new[j..there.unwrap_or(new.len())];
         if !put.is_empty() {
@@ -177,7 +206,6 @@ fn steps<'a>(was: &'a [&'a str], now: &'a [&'a str]) -> Vec<Step<'a>> {
             (i, j) = (kept + 1, there + 1);
         }
     }
-    steps.extend(was[was.len() - after..].iter().map(|word| Step::Keep(word)));
     steps
 }
 

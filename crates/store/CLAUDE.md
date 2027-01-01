@@ -47,6 +47,22 @@ them, once they are theirs, makes them a text alike too (`Doc::text_from_value`)
 from what it begins with, so two devices that first fetched one thing on either side of a change to
 its notes have one of the two texts, with what the person had put in it: one shared by both would
 say the notes twice every time that happens, edited or not.
+**What a source gives next of notes the person may change too goes in beside what they did** (`Doc::tell`;
+a file opened, whose source is not only read). The record keeps what its source last said of them, whole
+(`external::NOTES_SAID`, in `said`), and what it says next is a change on that alone, byte for byte the same
+wherever it is made: two devices opening one file apart have it once. On the one before, and not on the text
+as it was first made, or a word the person took out would be back with every version that still has it, and
+what they put in moved. It is made even where the notes say it already, the person having changed them so, and then
+changes nothing they see: what the source says after that follows on from it. Where devices were told otherwise apart (two versions of a file, or one missed), what
+arrives by a sync leaves both there: what the record says was said last is then left alone by a change each
+device makes alike (`Doc::settle_arrived`, whichever way changes come), by the very words that version had and
+never by what they say (`texts::leave`), or two devices could each take out the one the other kept. **Frozen**, as `Alike` is. `Store::as_taken_in` works out what the notes come to before the edit
+is made, so undo knows them. A rebuild and a move to another year begin the text with what its source last
+said. What a build before this kept only a hash of is found among what the text has been (`Doc::given`);
+found nowhere, all of the notes stay and the new go after them. Two devices that each open such a file's
+next version, where that older build had itself taken a change in, may have its new words twice: left so,
+since no released build wrote one. A whole calendar is such records, so nothing
+here may walk the history or fork the document once for each (`Followers`, `beside_the_persons`). `tests/external.rs` has the random test of it (`a_files_notes_…`).
 One deleted from the trash is not made again by the next fetch: the change that made it says it was
 once here (`Documents::once_had`), so a rebuild makes such maps the same way, and a history that
 never had one gone takes it in as gone (`Doc::take_gone`). What was erased permanently is named. `tests/external.rs` holds the random test of it (`PROPTEST_CASES=20000` when any

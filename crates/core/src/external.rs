@@ -205,6 +205,36 @@ impl Said for ExceptionAction {
     }
 }
 
+/// Where [`ExternalRef::said`] keeps the notes a source gave, whole, where they are the person's to change too:
+/// what it gives next is then put in beside what the person did to them ([`retold`]).
+pub const NOTES_SAID: &str = "notes:text";
+
+/// The notes `record` was told, to keep, where its source says them and is not only read.
+fn notes_said<R: Sourced>(record: &R, says: &[&str], read_only: bool) -> Option<(String, String)> {
+    let field = R::FIELDS.iter().find(|field| field.name == "notes").filter(|field| !read_only && says.contains(&field.name))?;
+    Some((NOTES_SAID.to_owned(), (field.said)(record)))
+}
+
+/// What the source of `external` last said its notes are, where the person may change them too.
+#[must_use]
+pub fn notes_of(external: Option<&ExternalRef>) -> Option<&str> {
+    external?.said.get(NOTES_SAID).map(String::as_str)
+}
+
+/// What the source of a record that was `before` now gives as its notes in `after`, where that is not what it
+/// gave before and the person may change them too: the store puts the change in beside what they did.
+#[must_use]
+pub fn retold<'a>(before: Option<&ExternalRef>, after: Option<&'a ExternalRef>) -> Option<&'a str> {
+    let now = notes_of(after)?;
+    (*before?.said.get("notes")? != hashed(now)).then_some(now)
+}
+
+/// Whether `notes` are what the source of `external` last gave, of which an older build kept only a hash.
+#[must_use]
+pub fn gave_notes(external: Option<&ExternalRef>, notes: &str) -> bool {
+    external.and_then(|external| external.said.get("notes")).is_some_and(|said| *said == hashed(notes))
+}
+
 /// A short hash of what was said: FNV-1a, defined to the bit.
 fn hashed(said: &str) -> String {
     let hash = said.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3));
@@ -423,6 +453,7 @@ fn settled<R: Sourced>(held: &R, told: &Told<R>, source: &Source, now: Timestamp
         }
         said.insert(field.name.to_owned(), new);
     }
+    said.extend(notes_said(&told.record, told.says, source.read_only));
     said.extend(told.days.iter().map(|(date, action)| (day_key(*date), day_said(action, |field| told.says.contains(&field)))));
     let also = was.also.iter().filter(|also| **also != source.id).cloned().collect();
     let is = ExternalRef { source: source.id.clone(), also, said, gone: false, read_only: source.read_only, provider: source.provider, ..was.clone() };
@@ -450,7 +481,7 @@ fn made<R: Sourced>(told: &Told<R>, source: &Source, now: Timestamp) -> R {
         also: BTreeSet::new(),
         external_id: told.external_id.clone(),
         read_only: source.read_only,
-        said: said.chain(days).collect(),
+        said: said.chain(days).chain(notes_said(&told.record, told.says, source.read_only)).collect(),
         gone: false,
         last_synced: now,
     });

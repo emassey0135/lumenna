@@ -1056,3 +1056,354 @@ fn the_changes_two_devices_make_the_same_are_the_bytes_they_always_were() {
         ]
     );
 }
+
+/// A block a file told of, which the person may change, with what the file says of it.
+fn from_file(notes: &str, day: Date) -> Fetched {
+    Fetched { blocks: vec![meeting("Review", day, notes)], ..from(false) }
+}
+
+#[test]
+fn notes_a_file_changes_are_there_once_on_two_devices_that_each_opened_it_beside_what_each_had_added() {
+    let first = "Room 4.\nBudget, then hiring.\nBring your laptop.";
+    let then = "Room 7, upstairs.\nBudget, then hiring.\nDial in if you are away.";
+    // In its year or moved to the next, where its notes begin again.
+    for day in [date(2030, 4, 2), date(2031, 1, 7)] {
+        for _ in 0..8 {
+            let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+            a.take_in(&from_file(first, date(2030, 4, 2)), at(0)).unwrap();
+            sync(&mut a, &mut b);
+            note_block(&mut a, " Mine: slides.");
+            note_block(&mut b, " Yours: tea.");
+            for store in [&mut a, &mut b] {
+                store.take_in(&from_file(then, day), at(60)).unwrap();
+            }
+            assert!(only_block(&mut a).notes.contains("Mine: slides."), "an update takes nothing of the person's: {:?}", only_block(&mut a).notes);
+            sync(&mut a, &mut b);
+            for store in [&mut a, &mut b] {
+                let notes = only_block(store).notes;
+                let mut said: Vec<&str> = notes.split_whitespace().collect();
+                let mut all: Vec<&str> = then.split_whitespace().chain("Mine: slides. Yours: tea.".split_whitespace()).collect();
+                said.sort_unstable();
+                all.sort_unstable();
+                assert_eq!(said, all, "{notes:?}");
+            }
+        }
+    }
+}
+
+/// What a file says of its event's notes, at each of its versions.
+const VERSIONS: [&str; 5] =
+    ["Room 4. Budget, then hiring.", "Room 7. Budget, then hiring. Dial in.", "Budget only. Room 7.", "", "Hiring, then budget. Room 4. Dial in."];
+
+fn words(notes: &str) -> Vec<&str> {
+    let mut words: Vec<&str> = notes.split_whitespace().collect();
+    words.sort_unstable();
+    words
+}
+
+#[derive(Debug, Clone)]
+enum Filed {
+    /// A device opens the file as it now is.
+    Open(usize),
+    /// The file changes, whether each device has opened it since it last did or not.
+    Change,
+    Note(usize),
+    /// The person takes out one of the words there, whoever's it is.
+    Cut(usize, prop::sample::Index),
+    Undo(usize),
+    Sync(usize, usize),
+}
+
+fn filed() -> impl Strategy<Value = Filed> {
+    let device = 0..3_usize;
+    prop_oneof![
+        4 => device.clone().prop_map(Filed::Open),
+        2 => Just(Filed::Change),
+        3 => device.clone().prop_map(Filed::Note),
+        1 => (device.clone(), any::<prop::sample::Index>()).prop_map(|(d, word)| Filed::Cut(d, word)),
+        1 => device.clone().prop_map(Filed::Undo),
+        3 => (device.clone(), device).prop_map(|(a, b)| Filed::Sync(a, b)),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 48, ..ProptestConfig::default() })]
+
+    /// Whichever versions of a file each device opens, whether it missed some or not, once all have the newest
+    /// its notes are said once, with every note a person added to them; and with words taken out, none is there
+    /// twice.
+    #[test]
+    fn a_files_notes_are_said_once_whichever_of_its_versions_each_device_opened(acts in proptest::collection::vec(filed(), 1..20)) {
+        let mut stores: Vec<Store> = (0..3).map(|_| Store::open_in_memory().unwrap()).collect();
+        let day = |version: usize| date(2030, 4, 2 + i8::try_from(version).unwrap());
+        stores[0].take_in(&from_file(VERSIONS[0], day(0)), at(0)).unwrap();
+        for n in [1, 2] {
+            let [first, other] = stores.get_disjoint_mut([0, n]).unwrap();
+            sync(first, other);
+        }
+        let mut newest = 0;
+        let mut noted: Vec<Option<String>> = Vec::new();
+        // What each device did last, where that is a note of its own to take back.
+        let mut last: [Option<usize>; 3] = [None; 3];
+        let mut cut = false;
+        for (step, act) in acts.into_iter().enumerate() {
+            let now = at(i64::try_from(step).unwrap() + 1);
+            match act {
+                Filed::Open(d) => {
+                    stores[d].take_in(&from_file(VERSIONS[newest], day(newest)), now).unwrap();
+                }
+                Filed::Change => newest = (newest + 1).min(VERSIONS.len() - 1),
+                Filed::Note(d) => {
+                    let word = format!("n{step}");
+                    note_block(&mut stores[d], &format!(" {word}"));
+                    last[d] = Some(noted.len());
+                    noted.push(Some(word));
+                }
+                Filed::Cut(d, word) => {
+                    let notes = only_block(&mut stores[d]).notes;
+                    // With the space before it, as each is kept.
+                    let ends = |at: &usize| notes[*at..].chars().next().is_none_or(char::is_whitespace);
+                    let cuts: Vec<usize> = (1..=notes.len()).filter(|at| notes.is_char_boundary(*at) && ends(at)).collect();
+                    if !notes.trim().is_empty() {
+                        let n = word.index(cuts.len());
+                        let from = if n == 0 { 0 } else { cuts[n - 1] };
+                        without(&mut stores[d], &notes[from..cuts[n]]);
+                        (last[d], cut) = (None, true);
+                    }
+                }
+                Filed::Undo(d) => if let Some(n) = last[d].take() {
+                    let before = only_block(&mut stores[d]).notes;
+                    stores[d].undo().unwrap();
+                    if before != only_block(&mut stores[d]).notes {
+                        noted[n] = None;
+                    }
+                }
+                Filed::Sync(a, b) if a != b => {
+                    let [first, second] = stores.get_disjoint_mut([a, b]).unwrap();
+                    sync(first, second);
+                }
+                Filed::Sync(..) => {}
+            }
+        }
+        let everywhere = |stores: &mut Vec<Store>| for _ in 0..2 {
+            for (a, b) in [(0, 1), (1, 2), (0, 2)] {
+                let [first, second] = stores.get_disjoint_mut([a, b]).unwrap();
+                sync(first, second);
+            }
+        };
+        // Each opens the newest before it hears from the others.
+        for store in &mut stores {
+            store.take_in(&from_file(VERSIONS[newest], day(newest)), at(1000)).unwrap();
+        }
+        everywhere(&mut stores);
+        let notes: Vec<String> = stores.iter_mut().map(|store| only_block(store).notes).collect();
+        prop_assert_eq!(&notes[0], &notes[1]);
+        prop_assert_eq!(&notes[0], &notes[2]);
+        let all = [VERSIONS[newest]].into_iter().chain(noted.iter().flatten().map(String::as_str)).collect::<Vec<_>>().join(" ");
+        // By the letter, since a note put in where there were none has no space before what the file says next.
+        let letters = |notes: &str| { let mut all: Vec<char> = notes.chars().filter(|c| !c.is_whitespace()).collect(); all.sort_unstable(); all };
+        if cut {
+            let mut left = letters(&all);
+            for letter in letters(&notes[0]) {
+                let at = left.iter().position(|one| *one == letter);
+                prop_assert!(at.is_some(), "{:?} has a {:?} too many at version {}", notes[0], letter, newest);
+                left.remove(at.unwrap());
+            }
+        } else {
+            prop_assert_eq!(letters(&notes[0]), letters(&all), "{:?} at version {}", notes[0], newest);
+        }
+    }
+}
+
+#[test]
+fn notes_a_file_changes_are_there_once_though_the_history_has_begun_again_since() {
+    // Begun again by the one or the other, before or after what each added.
+    for (again, added_first) in [(0, true), (0, false), (1, true), (1, false)] {
+        for _ in 0..8 {
+            let mut stores = [(); 2].map(|()| Store::open_in_memory().unwrap());
+            stores[0].take_in(&from_file(VERSIONS[0], date(2030, 4, 2)), at(0)).unwrap();
+            stores[0].take_in(&from_file(VERSIONS[1], date(2030, 4, 2)), at(1)).unwrap();
+            let [a, b] = &mut stores;
+            sync(a, b);
+            if added_first {
+                note_block(a, " mine");
+                note_block(b, " yours");
+            }
+            begin_again(&mut stores[again]);
+            let [a, b] = &mut stores;
+            sync_through(a, b);
+            if !added_first {
+                note_block(a, " mine");
+                note_block(b, " yours");
+            }
+            for store in [&mut *a, &mut *b] {
+                store.take_in(&from_file(VERSIONS[2], date(2030, 4, 2)), at(60)).unwrap();
+            }
+            sync(a, b);
+            for store in [a, b] {
+                let notes = only_block(store).notes;
+                assert_eq!(words(&notes), words(&format!("{} mine yours", VERSIONS[2])), "{notes:?} {again} {added_first}");
+            }
+        }
+    }
+}
+
+#[test]
+fn undoing_a_files_change_gives_back_the_notes_as_they_were_and_redoing_puts_it_in_again() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.take_in(&from_file(VERSIONS[0], date(2030, 4, 2)), at(0)).unwrap();
+    note_block(&mut store, " mine");
+    let before = only_block(&mut store).notes;
+    let edit = store.taking_in(&from_file(VERSIONS[1], date(2030, 4, 2)), at(5)).unwrap();
+    store.apply_recorded(&edit).unwrap();
+    let after = only_block(&mut store).notes;
+    assert_eq!(words(&after), words(&format!("{} mine", VERSIONS[1])));
+    for _ in 0..2 {
+        store.undo().unwrap();
+        assert_eq!(only_block(&mut store).notes, before);
+        store.redo().unwrap();
+        assert_eq!(only_block(&mut store).notes, after);
+    }
+    store.take_in(&from_file(VERSIONS[2], date(2030, 4, 2)), at(9)).unwrap();
+    assert_eq!(words(&only_block(&mut store).notes), words(&format!("{} mine", VERSIONS[2])));
+}
+
+#[test]
+fn the_changes_two_devices_opening_a_file_make_the_same_are_the_bytes_they_always_were() {
+    // As for the rest made alike: a build that wrote one otherwise would have a file's notes twice.
+    let told = |store: &mut Store, versions: &[usize]| for version in versions {
+        store.take_in(&from_file(VERSIONS[*version], date(2030, 4, 2)), at(i64::try_from(*version).unwrap())).unwrap();
+    };
+    let opened = || {
+        let [mut every, mut one, mut other] = [(); 3].map(|()| Store::open_in_memory().unwrap());
+        told(&mut every, &[0, 1, 2, 3, 4]);
+        // And what two of which one missed a version leave.
+        told(&mut one, &[0, 1, 2]);
+        told(&mut other, &[0, 2]);
+        sync(&mut one, &mut other);
+        changes_of([every, one])
+    };
+    let others = told_things();
+    let alike: Vec<String> = opened().intersection(&opened()).filter(|change| !others.contains(*change)).cloned().collect();
+    assert_eq!(
+        alike,
+        [
+            "0432505ab4123ba0",
+            "08329c3babf351b3",
+            "3ab1a42b9f4669c5",
+            "9772fe9b7e11e3e2",
+            "a182ef6ce517552e",
+            "b198dad3286adcb9",
+            "dbf10dde6287b179",
+        ]
+    );
+}
+
+#[test]
+fn a_word_of_a_files_notes_the_person_took_out_stays_out_and_theirs_stays_where_it_was() {
+    let mut store = Store::open_in_memory().unwrap();
+    let rewrite = |store: &mut Store, notes: &str| {
+        let block = only_block(store);
+        store.apply_recorded(&update_series(block.clone(), BlockSeries { notes: notes.to_owned(), ..block })).unwrap();
+    };
+    let open = |store: &mut Store, notes: &str, second: i64| {
+        store.take_in(&from_file(notes, date(2030, 4, 2)), at(second)).unwrap();
+        only_block(store).notes
+    };
+    open(&mut store, "Alpha", 0);
+    open(&mut store, "Beta\nDelta", 1);
+    rewrite(&mut store, "Mine\nDelta\nLast");
+    assert_eq!(open(&mut store, "Beta\nGamma\nDelta", 2), "Mine\nGamma\nDelta\nLast");
+}
+
+#[test]
+fn two_devices_that_opened_different_versions_of_a_file_have_one_of_them_and_all_they_added_once_they_sync() {
+    for _ in 0..8 {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        a.take_in(&from_file(VERSIONS[0], date(2030, 4, 2)), at(0)).unwrap();
+        sync(&mut a, &mut b);
+        note_block(&mut a, " mine");
+        note_block(&mut b, " yours");
+        a.take_in(&from_file(VERSIONS[1], date(2030, 4, 2)), at(5)).unwrap();
+        b.take_in(&from_file(VERSIONS[2], date(2030, 4, 2)), at(9)).unwrap();
+        sync(&mut a, &mut b);
+        let block = only_block(&mut a);
+        let said = external::notes_of(block.external.as_ref()).unwrap();
+        assert!(VERSIONS[1..3].contains(&said));
+        assert_eq!(words(&block.notes), words(&format!("{said} mine yours")), "{:?}", block.notes);
+        assert_eq!(only_block(&mut b), block);
+    }
+}
+
+/// The block as a build before its source's notes were kept whole left it: told of by a hash of them alone.
+fn as_an_older_build_left_it(store: &mut Store, notes: impl FnOnce(&str) -> String) {
+    let block = only_block(store);
+    let mut old = BlockSeries { notes: notes(&block.notes), ..block.clone() };
+    assert!(old.external.as_mut().unwrap().said.remove(external::NOTES_SAID).is_some());
+    store.write(|docs| docs.put_series(&old, Some(&block))).unwrap();
+}
+
+#[test]
+fn notes_added_to_an_event_an_older_build_opened_stay_when_its_file_is_opened_again() {
+    for day in [date(2030, 4, 2), date(2031, 1, 7)] {
+        let mut store = Store::open_in_memory().unwrap();
+        store.take_in(&from_file("Room 4. Budget.", date(2030, 4, 2)), at(0)).unwrap();
+        as_an_older_build_left_it(&mut store, |notes| format!("{notes} Mine."));
+        store.take_in(&from_file("Room 7. Budget.", day), at(1)).unwrap();
+        assert_eq!(only_block(&mut store).notes, "Room 7. Budget. Mine.");
+
+        // And once that build had taken in a change to the file, in place of all that was there.
+        as_an_older_build_left_it(&mut store, |_| "Room 7. Budget.".to_owned());
+        note_block(&mut store, " Later.");
+        store.take_in(&from_file("Room 9. Budget.", day), at(2)).unwrap();
+        assert_eq!(only_block(&mut store).notes, "Room 9. Budget. Later.");
+    }
+}
+
+#[test]
+fn where_nothing_says_what_an_older_builds_file_gave_all_the_notes_stay_beside_the_new() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.take_in(&from_file("Room 4.", date(2030, 4, 2)), at(0)).unwrap();
+    let block = only_block(&mut store);
+    let mut old = BlockSeries { notes: "Room 4. Mine.".to_owned(), ..block.clone() };
+    let said = &mut old.external.as_mut().unwrap().said;
+    said.remove(external::NOTES_SAID);
+    said.insert("notes".to_owned(), "0123456789abcdef".to_owned());
+    store.write(|docs| docs.put_series(&old, Some(&block))).unwrap();
+    store.take_in(&from_file("Room 7.", date(2030, 4, 2)), at(1)).unwrap();
+    assert_eq!(only_block(&mut store).notes, "Room 4. Mine.\nRoom 7.");
+}
+
+fn without(store: &mut Store, word: &str) {
+    let block = only_block(store);
+    let notes = block.notes.replacen(word, "", 1);
+    store.apply_recorded(&update_series(block.clone(), BlockSeries { notes, ..block })).unwrap();
+}
+
+#[test]
+fn a_version_of_a_files_notes_the_person_had_made_already_is_still_one_the_next_follows_on_from() {
+    for _ in 0..8 {
+        let (mut a, mut b) = (Store::open_in_memory().unwrap(), Store::open_in_memory().unwrap());
+        a.take_in(&from_file("Laptop.\nRoom 4.", date(2030, 4, 2)), at(0)).unwrap();
+        without(&mut a, "Laptop.\n");
+        a.take_in(&from_file("Room 4.", date(2030, 4, 2)), at(1)).unwrap();
+        sync(&mut a, &mut b);
+        for store in [&mut a, &mut b] {
+            store.take_in(&from_file("Room 4.\nDial in.", date(2030, 4, 2)), at(2)).unwrap();
+        }
+        sync(&mut a, &mut b);
+        assert_eq!(only_block(&mut a).notes, "Room 4.\nDial in.");
+    }
+}
+
+#[test]
+fn notes_that_say_already_what_their_file_now_says_stay_as_they_are() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.take_in(&from_file("Room 4. Budget.", date(2030, 4, 2)), at(0)).unwrap();
+    let block = only_block(&mut store);
+    store.apply_recorded(&update_series(block.clone(), BlockSeries { notes: "Room 7. Budget.".to_owned(), ..block })).unwrap();
+    store.take_in(&from_file("Room 7. Budget.", date(2030, 4, 2)), at(1)).unwrap();
+    assert_eq!(only_block(&mut store).notes, "Room 7. Budget.");
+    store.take_in(&from_file("Room 7. Budget. Dial in.", date(2030, 4, 2)), at(2)).unwrap();
+    assert_eq!(only_block(&mut store).notes, "Room 7. Budget. Dial in.");
+}
